@@ -1,5 +1,5 @@
 # Prep for exploratory runs: purl _00 and the data chunk of _02, minus plot_settings
-suppressMessages({library(tidyverse); library(here); library(glue); library(lubridate)})
+suppressMessages({library(tidyverse); library(here); library(glue); library(lubridate); library(marginaleffects); library(lme4)})
 setwd(here::here())
 tf <- tempfile(fileext=".R")
 knitr::purl("mrot_paper/_00_data_prep.qmd", output = tf, quiet = TRUE)

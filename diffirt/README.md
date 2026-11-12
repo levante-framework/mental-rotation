@@ -25,38 +25,32 @@ The build used OpenMP (Homebrew `libomp`).
    item class (stimulus x angle, 12 classes), as in the paper's IRT models. Set `DIFFIRT_MATS` to use a different matrix file.
 3. `03_diffirt_checks.R` scores persons from a fit with `factest` and compares them with the paper's 2PL scores. `04_diffirt_summary.R` tabulates the preferred fit (item-class parameters with SEs) and saves its scores.
 
-4. `06_rt_fit_checks.R` simulates data from the fitted models (Q, Q with Ter per class, D) and compares RT quantiles and accuracy; `07_rt_information.R` tests whether RT adds information (split-half and test-retest). `05_diffirt_paper_analyses.R` re-runs the paper's age x sex x site ability model with the diffusion scores (writes `models/diffirt_paper_results.rds`). `diffirt_report.Rmd` is the walkthrough report: data preparation, constraints and start values, the fit, item parameters, the comparison with the
+4. `06_rt_fit_checks.R` simulates data from the fitted models (Q, Q with Ter per class, D) and compares RT quantiles and accuracy; `07_rt_information.R` tests whether RT adds information (split-half and test-retest). `08_diffirt_strata.R` refits the model within strata (testing format, age band, dataset) to estimate the angle effect through item drift, and computes reliability on main's corrected basis. `05_diffirt_paper_analyses.R` re-runs the paper's age x sex x site ability model with the diffusion scores (writes `models/diffirt_paper_results.rds`). `diffirt_report.Rmd` is the walkthrough report: data preparation, constraints and start values, the fit, item parameters, the comparison with the
    paper's 2PL estimates, the person parameters, and the replication of the paper's age, sex and site results. Render it with `Rscript --vanilla -e 'rmarkdown::render("diffirt/diffirt_report.Rmd")'`
    (it refits the model, about 10 s, and reads `models/mrot_coef.rds` and `models/mrot_scores.rds`).
 
 ## Results
 
-Timing (1,158 assessments, 81 columns, Q model): 3 s at 7 quadrature points, 19 s for 7, 15, 25. The original package did not finish a 70-person subset in 20 minutes
-(0.7 s with the optimised build).
+Everything below is from diffIRT commit `f7e04c7` (adaptive Gauss-Hermite quadrature, corrected standard errors, analytic gradient). The report `diffirt_report.Rmd` has the tables, figures and caveats. Builds before `f7e04c7` underestimated the person scale
+parameters (omega_theta 0.64 instead of 0.76) and, before `7968a61`, reported wrong standard errors for constrained models; the older fits are kept as `*_nonadaptive-7968a61.rds` and `*_build-b244ac4.rds`.
 
-**Ter.** (Update: with diffIRT commit `6fc0173` (and later) the default start finds the same optimum and the 0.3 s start is no longer needed; the numbers below are from the earlier build `b244ac4`, kept in `~/Library/R/diffirt-fast-b244ac4`.) With the default EZ-diffusion start, several item classes ended with Ter = 0. This was a local optimum, not a feature of the data:
+**Fitting.** 1,158 assessments, 81 columns, Q model, item classes sharing a, v and Ter (Ter by 2D/3D), fast responses < 0.5 s dropped (1.3% of trials): 7 s, converged, 28 parameters, -2LL = 253,146. The default start now finds the optimum; with the earlier builds Ter
+ran to 0 unless it was started at 0.3 s, and raising the fast-response cutoff just moves Ter (about 0.7 s below the cutoff). The original package did not finish a 70-person subset in 20 minutes (0.7 s with the optimised build).
+Ter = 0.358 s for 2D (SE 0.004) and 0.161 s for 3D (SE 0.010); omega_gamma = 0.249, omega_theta = 0.763. Item drift `v` rises with angle (1.2-3.5 for 2D, 5.9-11.9 for 3D; SEs 0.04-0.11 and 0.19-0.47), in `models/diffirt_item_params.rds`.
 
-- Raising the fast-response cutoff does not fix it properly. With cutoffs of 1.5, 2 and 3 s, Ter rises to about 1.1, 1.5 and 2.3 s, tracking the cutoff (about 0.7 s below it), because the model is fitting the truncated left edge of the RT distribution. Do not use such cutoffs.
-- Starting Ter at 0.3 s instead gives a better fit than any default-start run. At a 0.5 s cutoff, free per-class Ter has -2LL = 253,147 (38 parameters), against 254,121 from the default start. Fixing Ter at 0.1, 0.2, 0.3 and 0.4 s gives -2LL = 255,243, 254,238, 253,789 and 254,651, so the profile is minimised near 0.3 s.
-- Per-class Ter is about 0.33-0.39 s for 2D classes and 0.07-0.22 s for the 3D classes, whose RTs are so long that Ter is poorly determined.
+**Comparison with the 2PL.** `v` is a difficulty: across the 12 item classes log `v` correlates .96 with the 2PL difficulty (.90 within 2D). The 2PL discrimination has no counterpart (the Q slope 1/(a*v) falls as `v` rises, while 2PL slopes rise with angle; r = -.84 within 2D). The 2PL predicts accuracy slightly
+better (Brier .127 vs .132). Person drift correlates .87 with the 2PL ability and .43 with age (.35 for the 2PL); gamma is unrelated to age but is mostly a response-time level parameter (Spearman .89 with mean log RT).
 
-Preferred model: cutoff 0.5 s (1.3% of trials dropped), Ter shared within 2D and within 3D and started at 0.3 s, nq = 7, 15. -2LL = 253,385 with 28 parameters.
-2D Ter = 0.354 s (SE 0.004), 3D Ter = 0.155 s (SE 0.011). Item drift `v` rises with angle within each stimulus and is far larger for the 3D classes
-(1.2-3.4 for 2D, 5.8-11.5 for 3D), matching the difficulty ordering of the paper's IRT models. Standard errors work (`models/diffirt_item_params.rds`); with diffIRT commit `7968a61` they are 0.03-0.09 for the 2D drift parameters and 0.16-0.43 for the 3D ones. Earlier builds reported wrong standard errors for constrained models
-(drift SEs about five times too small, Ter and omega SEs about two times too large); the point estimates were unaffected. The SEs come from the numerical Hessian at 15 quadrature points.
+**Do the paper's age, sex and site results replicate?** (`05_diffirt_paper_analyses.R`, 929 runs, effects in SD units.) Yes. The 2PL row reproduces the paper (age 0.23 SD/yr, sex 0.00). Drift: age 0.25 SD/yr, sex +0.08 (95% CI -0.03 to 0.18; 2PL: +/-0.11), age x sex null, sex x site interaction null for
+every score (p .47-.83), site contrasts within about 0.1 SD of the 2PL ones. Boys are faster (mean log RT -0.17 SD, p = .009) but not more accurate; gamma is -0.12 SD lower for boys (p = .06).
 
-Person drift (`theta`) correlates .87 with the paper's 2PL scores (Spearman) and .43 with age. Boundary separation (`gamma`) is unrelated to age (.02).
+**D vs Q.** The D model fits as easily as Q (6 s, 28 parameters) but -2LL is 255,172 vs 253,146, so Q is strongly preferred. D difficulties match the 2PL even more closely (r = .98).
 
-**Comparison with the 2PL** (details in `diffirt_report.Rmd`). In the Q model the logit is (gamma/a_i)(theta/v_i), so `v` is a difficulty. Across the 12 item classes log `v` correlates .96 with the 2PL
-difficulty (.89 within the 2D classes). The 2PL discrimination has no counterpart: the Q-model slope 1/(a*v) falls as `v` rises, while the 2PL slopes rise with angle
-(r = -.84 within 2D). The 2PL predicts accuracy slightly better (Brier .127 vs .133); the Q model's class mean RTs are within about 0.15 s (2D) and 0.3-0.4 s (3D, too slow).
-Person theta relates more strongly to age than the 2PL score (R-squared .20 vs .13 with a spline in age); gamma is unrelated to age but correlated with ability (.56 with the 2PL score).
+**RT fit** (`06_rt_fit_checks.R`, posterior predictive simulation). 2D RT quantiles within about 0.1-0.2 s. For the 3D classes a Wiener process spreads the RT distribution too widely (fast quantiles 0.6 s too fast, 90th percentile 0.7 s too slow) and 3D errors are much faster than correct responses in the data (0.7-1.0 s)
+by more than the model reproduces; Q also overpredicts accuracy on hard 2D classes by 4-7 points (D does not, but D's RT quantiles are worse). Trial-to-trial variability in Ter or a contaminant (fast guess) component would be the natural extensions; diffIRT has neither.
 
-**Do the paper's age, sex and site results replicate?** (`05_diffirt_paper_analyses.R`; effects in SD units, same model as the paper, 929 runs). The 2PL row reproduces the paper's numbers (age 0.23 SD/yr, sex 0.00).
-Diffusion drift log-theta: age 0.26 SD/yr (p < .001), sex +0.07 (SE 0.05, p = .18), age x sex 0.01 (p = .66), and the site contrasts match the 2PL ones to within about 0.1 SD
-(Bogota - Leipzig -0.79 vs -0.82; rural - Leipzig -1.10 vs -1.20). Boys are faster but not more accurate, and in the diffusion model that shows up in gamma (-0.13 SD, p = .036, uncorrected) not theta.
-gamma is mostly a response-time level parameter (Spearman .89 with a run's mean log RT), and it separates Leipzig (remote home testing, slowest) from the other sites.
+**Does RT add information?** (`07_rt_information.R`.) Split-half reliability is .90 for both the 2PL and the Q drift score; adding the Q scores raises cross-half R-squared by 1-3 points; test-retest stability is .70 for both (n = 121 children), .62 vs .53 after adjusting for age. RT adds little for measuring ability.
 
-**D vs Q, RT fit, and whether RT adds information** (new build, details in the report sections 8-10). The D model fits as easily as Q (6 s, 28 parameters) but with -2LL 255,282 vs 253,391, so Q is strongly preferred; D difficulties match the 2PL ones better (r = .99). Posterior predictive checks:
-2D RT quantiles are within about 0.1-0.2 s; for 3D the Wiener process spreads the RT distribution too widely (fast quantiles 0.6 s too fast, 90th percentile 0.8 s too slow), and Q overpredicts accuracy on hard 2D classes by 4-7 points (D does not).
-Split-half reliability is .90 for both the 2PL and the Q drift score, RT adds 1-3 points of explained variance in cross-half prediction, and test-retest stability is .70 for both (n = 121): RT adds little for measuring ability.
+**Re-analyses after main's updates** (`08_diffirt_strata.R`; report section 11). The angle effect is the slope of log v on angle per 40 degrees. Format: pooled over the three datasets that used both formats the 2D slope looks steeper for adaptive runs (0.33 vs 0.20), but that cannot be separated from site; within mpieva-de, the only dataset with enough adaptive runs to fit
+(215 children), the format differences are not distinguishable from zero (2D -0.09, SE 0.06; 3D +0.04, SE 0.05). Age: the youngest children's 3D slope is clearly above zero when all sites are pooled (0.37, SE 0.06); for the 5-7-year-olds at the Colombian sites 3D accuracy at 80 and 120 degrees is at chance (.51, .54), which the Q model cannot fit and which is
+consistent with main's flat 3D RT slope there. Reliability on main's empirical basis: Q drift .85-.91 vs 2PL .83-.89 by dataset, but model-based SEs depend on the Wiener model (which misfits 3D RTs) and the model-free split-half is equal.
