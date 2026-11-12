@@ -109,7 +109,7 @@ cat("\nFormat difference in angle slope (fixed - adaptive):\n"); print(as.data.f
 
 # --- reliability on the corrected (empirical) basis: var(est) / (var(est) + mean(SE^2)), by dataset
 fit_pref <- read_rds(here("models/diffirt_q_rtmin0.5_fast_nall_nq7-15_se_tergroup0.3.rds"))$fit
-sc <- factest(fit_pref, se = TRUE)
+sc <- factest(fit_pref, type = "EAP", se = TRUE)
 pers <- bind_cols(runs, tibble(log_theta = log(sc[, 3]), se_log_theta = sc[, 4] / sc[, 3], log_gamma = log(sc[, 1]), se_log_gamma = sc[, 2] / sc[, 1])) |>
   left_join(read_rds(here("models/mrot_scores.rds")) |> filter(model_set == "multigroup_dataset") |>
               select(run_id, theta_2pl = metric_value, se_2pl = metric_se), by = "run_id")

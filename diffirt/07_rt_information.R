@@ -2,7 +2,7 @@
 #   Rscript --vanilla diffirt/07_rt_information.R      (writes models/diffirt_rt_information.rds)
 # 1. Split-half: split each run's trials at random into two halves, score each half with (i) the paper's 2PL
 #    (item parameters fixed at the scalar all_items values, N(0,1) prior, EAP) and (ii) the Q-diffusion model
-#    (item parameters fixed at the full-data fit, factest), and compare split-half reliability and cross-half prediction.
+#    (item parameters fixed at the full-data fit, EAP scores from factest), and compare split-half reliability and cross-half prediction.
 #    Persons need >= 16 trials. The same trials feed both models; only the diffusion model sees the RTs.
 # 2. Test-retest: children with two runs >= 3 months apart; stability and cross-prediction of the full-run scores.
 suppressMessages({library(dplyr); library(tidyr); library(readr); library(purrr); library(here)})
@@ -29,9 +29,18 @@ score_2pl <- function(x) {                              # EAP under the fixed 2P
     w <- exp(ll - max(ll)) * prior; sum(grid * w) / sum(w)
   }, numeric(1))
 }
-score_q <- function(rt, x) {                            # factest on new data, item parameters from the full fit
+# EAP scores of the Q model on new data (here: half of each person's trials) with item parameters fixed at the full-data fit.
+# factest(type = "EAP") integrates over each person's adaptive grid, which belongs to the data the model was fitted to; for
+# other data the grids are re-centred first (aqMoments, six passes starting from the full-data grids).
+P <- 3 * fit$nit + 2
+score_q <- function(rt, x, rows) {
   f <- fit; f$rt <- rt; f$score <- x; f$N <- nrow(rt)
-  s <- factest(f); cbind(log_theta = log(s[, 2]), log_gamma = log(s[, 1]))
+  r <- rt; r[is.na(rt) | is.na(x)] <- -999; xx <- x; xx[is.na(rt) | is.na(x)] <- -999
+  aq <- lapply(fit$aq[c("muA", "sA", "muV", "sV")], \(v) v[rows])
+  for (k in 1:6) aq <- diffIRT:::aqMoments(fit$par.log, r, xx, f$N, fit$nit, fit$model, fit$A, fit$W, length(fit$A), fit$control$eps,
+                                           fit$par.log, 1:P, aq = aq)
+  f$aq <- aq[c("muA", "sA", "muV", "sV")]
+  s <- factest(f, type = "EAP"); cbind(log_theta = log(s[, 2]), log_gamma = log(s[, 1]))
 }
 
 keep <- which(rowSums(!is.na(m$rt)) >= min_trials)
@@ -45,7 +54,7 @@ one_split <- function(s) {
   h <- r <= ceiling(rowSums(!is.na(rt)) / 2)[row(r)]; h[is.na(h)] <- FALSE
   mk <- \(sel) { rr <- rt; xx <- x; rr[!sel | is.na(rt)] <- NA; xx[!sel | is.na(x)] <- NA; list(rt = rr, x = xx) }
   a <- mk(h); b <- mk(!h)
-  sc <- \(z) { q <- score_q(z$rt, z$x); tibble(irt = score_2pl(z$x), q_theta = q[, 1], q_gamma = q[, 2],
+  sc <- \(z) { q <- score_q(z$rt, z$x, keep); tibble(irt = score_2pl(z$x), q_theta = q[, 1], q_gamma = q[, 2],
                                                  acc = rowMeans(z$x, na.rm = TRUE), mlrt = rowMeans(log(z$rt), na.rm = TRUE)) }
   A <- sc(a); B <- sc(b)
   list(A = A, B = B)

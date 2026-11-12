@@ -15,8 +15,12 @@ cat("omega_gamma, omega_theta:", round(tail(f$par, 2), 3), " (SE", round(tail(f$
 cat("-2LL", round(f$totLL, 1), " npars", f$npars, " AIC", round(f$AIC, 1), " BIC", round(f$BIC, 1), "\n")
 write_rds(tab, here("models/diffirt_item_params.rds"))
 
-sc <- factest(f)
-scores <- bind_cols(m$runs, tibble(gamma = sc[, 1], theta = sc[, 2])) |>
+# Person scores: posterior means (EAP) with posterior SDs on each person's adaptive grid (diffIRT >= a4899d1).
+# MAP scores (the factest default) are kept for comparison.
+sc <- factest(f, type = "EAP", se = TRUE)      # gamma, se, theta, se
+mp <- factest(f)
+scores <- bind_cols(m$runs, tibble(gamma = sc[, 1], gamma_se = sc[, 2], theta = sc[, 3], theta_se = sc[, 4],
+                                   gamma_map = mp[, 1], theta_map = mp[, 2])) |>
   left_join(read_rds(here("models/mrot_scores.rds")) |> filter(model_set == "multigroup_dataset") |>
               select(run_id, theta_irt = metric_value), by = "run_id")
 write_rds(scores, here("models/diffirt_scores.rds"), compress = "gz")

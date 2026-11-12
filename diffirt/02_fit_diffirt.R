@@ -1,7 +1,7 @@
 # Fit the diffusion IRT model to the mental rotation data.
 #   Rscript --vanilla diffirt/02_fit_diffirt.R [model=Q] [n_persons=all] [lib=fast|orig] [nq=7] [se=FALSE] [ter=class|group|one[:<start s>]|fixed:<s>]
 # lib=fast uses the optimised local diffIRT (installed in ~/Library/R/diffirt-fast, built from
-# ~/Documents/GitHub/diffIRT, branch fast-kernel); lib=orig the original commit 1fdcda4 (installed in
+# ~/Documents/GitHub/diffIRT, branch main); lib=orig the original commit 1fdcda4 (installed in
 # ~/Library/R/diffirt-orig). Note that the default library's diffIRT is also the optimised build.
 suppressMessages({library(dplyr); library(readr); library(here)})
 args <- commandArgs(TRUE)
