@@ -15,7 +15,34 @@ fmt_p <- function(p) if (p < .001) "< .001" else paste0("= ", sub("^0", "", form
 # than signif(), which would render small values in scientific notation.
 # Estimate formatter: round() drops trailing zeros, so 0.199 prints as "0.2"
 # rather than "0.20". Keep two decimals fixed.
-fmt_est <- function(x) formatC(x, format = "f", digits = 2)
+# A small negative estimate such as -0.003 would print as "-0.00"; drop the sign
+# when the rounded value is zero.
+# APA print form: negative values take a true minus sign (U+2212), not a hyphen.
+minus <- function(s) sub("^-", "\u2212", s)
+fmt_est <- function(x) minus(sub("^-(0\\.0+)$", "\\1", formatC(x, format = "f", digits = 2)))
+# The same, with a "+" on positive values, for signed differences (male - female).
+fmt_signed <- function(x) { s <- fmt_est(x); ifelse(grepl("^\u2212", s) | s == "0.00", s, paste0("+", s)) }
+# Any other number printed in text or a table: true minus sign.
+fmt_num <- function(x) minus(as.character(x))
+# Correlations: two decimals, no leading zero (APA), true minus sign.
+fmt_r <- function(x) minus(sub("^(-?)0\\.", "\\1.", formatC(x, format = "f", digits = 2)))
+# Same, inside already-formatted text such as "0.14 [-0.21, 0.35]": a hyphen
+# that starts a number (at the start, or after a space, "(", "[", "=" or "/")
+# becomes a minus sign. Hyphens in words and ranges ("uniandes-co", "5-7") are
+# left alone.
+minus_text <- function(s) gsub("(^|[ (\\[=/])-(?=[0-9.])", "\\1\u2212", s, perl = TRUE)
+# Word tables in the body font (APA). gt writes its Word tables in 10 pt Calibri
+# and ignores font options there, so for Word output the table is converted
+# here, the font swapped, and passed through as raw OOXML, exactly as gt's own
+# knit_print does. PDF output is unchanged. Must be the last step of a table.
+gt_apa <- function(tbl) {
+  if (!identical(knitr::pandoc_to(), "docx")) return(tbl)
+  x <- gt::as_word(tbl)
+  x <- gsub('w:ascii="Calibri" w:hAnsi="Calibri"',
+            'w:ascii="Times New Roman" w:hAnsi="Times New Roman"', x, fixed = TRUE)
+  x <- gsub('<w:sz w:val="20"/>', '<w:sz w:val="24"/>', x, fixed = TRUE)
+  knitr::asis_output(paste("```{=openxml}", x, "```\n\n", sep = "\n"))
+}
 
 fmt_se <- function(x) {
   digits <- if_else(abs(x) >= .005 | x == 0, 2, pmax(3, ceiling(-log10(abs(x)))))
@@ -25,8 +52,8 @@ fmt_se <- function(x) {
 # convert multiplicative factor to percentage increase/decrease
 mult_to_pct <- \(x, more, less) {
   if_else(x > 1,
-          glue("{round((x - 1) * 100, 1)}% {more}"),
-          glue("{round((1 - x) * 100, 1)}% {less}"))
+          glue("{formatC((x - 1) * 100, format = 'f', digits = 1)}% {more}"),
+          glue("{formatC((1 - x) * 100, format = 'f', digits = 1)}% {less}"))
 }
 ```
 
@@ -41,6 +68,27 @@ site_labels <- c("uniandes-co-bogota" = "pilot_uniandes_co_bogota",
 site_pal <- ptol_pal()(length(site_labels)) |>
   rlang::set_names(names(site_labels))
 .scale_colour_site <- \(...) scale_colour_manual(values = site_pal, ...)
+```
+
+```{r}
+#| label: irt-item-counts
+# item counts (quoted in the Methods, before _01_irt runs) of the invariance (overlap) and scoring (all-item) models
+n_items_mod <- \(subset) ncol(read_rds(here("models/mrot/multigroup_dataset", subset,
+                                            "mrot_2pl_f1_scalar.rds"))@data)
+n_items_overlap <- n_items_mod("overlap_items")
+n_items_all <- n_items_mod("all_items")
+# IRT items: the trials of each item share parameters (see generate_model_str),
+# so stripping the trial suffix from the column names gives the IRT items
+irt_items_mod <- \(subset) unique(sub("-[0-9]+$", "", colnames(read_rds(here(
+  "models/mrot/multigroup_dataset", subset, "mrot_2pl_f1_scalar.rds"))@data)))
+irt_items <- irt_items_mod("all_items")
+stopifnot(setequal(irt_items, irt_items_mod("overlap_items")))
+n_irt_items <- length(irt_items)
+n_irt_items_2d <- sum(grepl("_2d_", irt_items))
+n_irt_items_3d <- sum(grepl("_3d_", irt_items))
+stopifnot(n_irt_items_2d + n_irt_items_3d == n_irt_items)
+# APA: numbers below 10 as words
+num_word <- \(n) if (n < 10) c("zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine")[n + 1] else as.character(n)
 ```
 
 ```{r}
@@ -133,8 +181,13 @@ n_final <- mrot_df |>
   summarise(n_users = n_distinct(user_id),
             n_runs = n_distinct(run_id))
 
+# All assessments before exclusions; the site paragraphs in the Methods sum to this.
+n_runs_all <- n_distinct(run_data$run_id)
+stopifnot(n_runs_all == sum(site_n_df$n_runs),
+          n_runs_all == n_excluded$n_runs + n_final$n_runs)
+
 # Headline results rerun without the exclusions (05_exclusion_sensitivity.qmd),
-# reported in the Methods and Table S13. Absent while 05 itself runs the paper's
+# reported in the Methods and Table S1. Absent while 05 itself runs the paper's
 # code, which is why its absence is allowed here.
 excl_sens_file <- here("models/mrot_exclusion_sensitivity.rds")
 excl_sens <- if (file.exists(excl_sens_file)) read_rds(excl_sens_file) else NULL
@@ -233,30 +286,34 @@ mrot_trial_sex <- mrot_rt_trial |>
   left_join(sex_data_cleaned) |>
   distinct(user_id, site_label, sex)
 
-site_sex_counts <- mrot_trial_sex |>
-  count(site_label, sex) |>
-  mutate(sex = sex |> replace_na("Unknown")) |>
-  pivot_wider(names_from = sex, values_from = n)
-
 overall_sex_counts <- mrot_trial_sex |>
   count(sex) |>
   mutate(sex = sex |> replace_na("Unknown")) |>
   pivot_wider(names_from = sex, values_from = n)
 
-# per-site coverage of sex, for reporting missingness in the demographic differences analysis
-sex_coverage <- site_sex_counts |>
-  mutate(across(any_of(c("Female", "Male", "Unknown")), \(x) replace_na(x, 0)),
-         n_total = Female + Male + Unknown,
-         pct_unknown = round(100 * Unknown / n_total)) |>
-  select(site_label, n_total, n_unknown = Unknown, pct_unknown) |>
+# per-site missingness of sex, for the demographic differences analysis. Counted
+# per assessment, the unit of the sex analyses and of Table S5 in the supplement.
+sex_coverage <- mrot_rt_trial |>
+  distinct(run_id, user_id, site_label) |>
+  mutate(has_sex = user_id %in% (sex_data_cleaned |> filter(!is.na(sex)) |> pull(user_id))) |>
+  summarise(n_total = n(), n_unknown = sum(!has_sex), .by = site_label) |>
+  mutate(pct_unknown = round(100 * n_unknown / n_total)) |>
   nest(coverage = -site_label) |>
   deframe()
+# the text says sex was recorded for every assessment at this site
+stopifnot(sex_coverage[["uniandes-co-bogota"]]$n_unknown == 0)
 ```
 
 ```{r}
 #| label: site-timespans
 
-site_spans <- mrot_trials |>
+# Over all assessments, like site_n, so each site's dates and counts describe
+# the same set (the excluded early-build uniandes-co-bogota runs included).
+site_spans <- task_data |>
+  select(dataset, data) |>
+  unnest(data) |>
+  semi_join(run_data, by = "run_id") |>
+  left_join(select(site_n_df, dataset, site_label), by = "dataset") |>
   group_by(site_label) |>
   summarise(earliest = min(timestamp),
             latest = max(timestamp)) |>
@@ -317,7 +374,7 @@ site_counts <- bind_rows(
   sample_summary(site_label, item_group) |>
     rename(group = item_group) |> mutate(group = group |> fct_recode("2D" = "2d", "3D" = "3d")),
   sample_summary(site_label, adaptive) |>
-    rename(group = adaptive) |> mutate(group = if_else(group, "adaptive", "non-adaptive"))
+    rename(group = adaptive) |> mutate(group = if_else(group, "adaptive", "fixed-form"))
 ) |>
   arrange(site_label) |>
   relocate(group, .after = site_label)
@@ -408,8 +465,8 @@ cat_within_sites <- cat_within_data |> distinct(site_label) |> nrow() |>
 # Lives here rather than in _01 because the supplement needs it too and only
 # includes this file.
 
-# subset must be filtered as well as model_set: the file holds both the 81-item
-# and 54-item fits, and taking only model_set would silently double every site.
+# subset must be filtered as well as model_set: the file holds both the all-trial
+# and overlap-trial fits, and taking only model_set would silently double every site.
 task_rxx <- read_rds(here("models/mrot_rxx.rds"))
 site_rxx <- task_rxx |>
   filter(model_set == "multigroup_dataset", subset == "all_items") |>
@@ -420,21 +477,52 @@ site_rxx <- task_rxx |>
 
 stopifnot(nrow(site_rxx) == 2 * length(site_labels))
 
-# rxx_fitted is the reported value. The rxx column is what mirt::marginal_rxx
-# returns by default, kept so the supplement can show both.
+# For the supplement's account of why the Rasch latent variance is so much larger:
+# the 2PL's mean discrimination and its range of site latent variances.
+a_mean_2pl <- read_rds(here("models/mrot/multigroup_dataset/all_items/mrot_2pl_f1_scalar.rds"))@model_vals |>
+  filter(name == "a1") |> pull(value) |> mean()
+var_rng_2pl <- site_rxx |> filter(itemtype == "2pl") |> pull(var_theta) |> range()
+
+# rxx_empirical is the value the paper reports, as in the LEVANTE tasks paper.
+# rxx_fitted and rxx (what mirt::marginal_rxx returns by default) are kept so
+# the supplement can show all three.
+# APA: no leading zero for values that cannot exceed 1
+fmt_rxx <- \(x) sub("^0\\.", ".", sprintf("%.2f", x))
 rxx_rng <- site_rxx |>
-  summarise(fitted    = sprintf("%.2f to %.2f", min(rxx_fitted), max(rxx_fitted)),
-            empirical = sprintf("%.2f to %.2f", min(rxx_empirical), max(rxx_empirical)),
-            default   = sprintf("%.2f to %.2f", min(rxx), max(rxx)),
+  summarise(fitted    = paste(fmt_rxx(min(rxx_fitted)), "to", fmt_rxx(max(rxx_fitted))),
+            empirical = paste(fmt_rxx(min(rxx_empirical)), "to", fmt_rxx(max(rxx_empirical))),
+            default   = paste(fmt_rxx(min(rxx)), "to", fmt_rxx(max(rxx))),
             .by = itemtype) |>
   nest(d = -itemtype) |> deframe()
 
 # Range over which the configural model is rejected across the slope-prior sweep.
 # Shared so the abstract, the Results and the supplement quote one set of numbers.
 prior_sens <- read_rds(here("models/mrot_prior_sensitivity.rds"))
+
+# The sweep refits the N(1, 0.3) models at a tighter tolerance than 02, so its
+# BICs differ from Table 3 in the second decimal place. Take that block's BICs from
+# the 02 fits, so that Table S7's first block reproduces Table 3 exactly.
+bic_02 <- read_rds(here("models/mrot_anova.rds")) |>
+  filter(model_set == "multigroup_dataset") |>
+  transmute(itemtype = recode_values(itemtype, "2pl" ~ "2PL", "rasch" ~ "Rasch"),
+            invariance, n_pars_02 = n_pars, BIC_02 = BIC)
+prior_sens <- prior_sens |>
+  left_join(bic_02, by = c("itemtype", "invariance")) |>
+  mutate(BIC = if_else(prior_sd %in% 0.3, BIC_02, BIC)) |>
+  mutate(d_BIC = BIC - min(BIC), .by = prior_sd)
+stopifnot(with(prior_sens, all(n_pars[prior_sd %in% 0.3] == n_pars_02[prior_sd %in% 0.3])))
+prior_sens <- prior_sens |> select(-n_pars_02, -BIC_02)
 configural_dbic <- prior_sens |>
   filter(itemtype == "2PL", invariance == "configural") |>
   summarise(lo = round(min(d_BIC)), hi = round(max(d_BIC)))
+
+# Largest configural 2PL discrimination at each prior, from strongest (0.3) to none.
+# The supplement says it "rises" as the prior weakens, so check that it does.
+configural_amax <- prior_sens |>
+  filter(itemtype == "2PL", invariance == "configural") |>
+  arrange(prior_sd) |>                       # NA (no prior) sorts last
+  pull(a_max)
+stopifnot(!is.unsorted(configural_amax))
 
 # Metric vs scalar at each slope prior; gap < 0 means metric has the lower BIC.
 # The Results and the supplement say scalar wins only under the published
@@ -454,7 +542,7 @@ metric_gap <- metric_scalar |>
 # apparent spread across sites tracks the latent variance rather than the data.
 rxx_default_ends <- site_rxx |>
   filter(itemtype == "2pl") |>
-  summarise(lo = sprintf("%.2f", min(rxx)), hi = sprintf("%.2f", max(rxx)),
+  summarise(lo = fmt_rxx(min(rxx)), hi = fmt_rxx(max(rxx)),
             lo_site = as.character(site_label[which.min(rxx)]),
             hi_site = as.character(site_label[which.max(rxx)]))
 ```

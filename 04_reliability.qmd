@@ -54,7 +54,7 @@ mod_rxx <- model_files |>
   unnest(res) |>
   mutate(invariance = "scalar",
          # kept under its original name so existing code that reads this file
-         # keeps working; rxx_fitted is the value the paper reports
+         # keeps working; rxx_empirical is the value the paper reports
          rxx = rxx_default) |>
   select(model_set, subset, group, itemtype, invariance,
          var_theta, rxx, rxx_fitted, rxx_empirical)

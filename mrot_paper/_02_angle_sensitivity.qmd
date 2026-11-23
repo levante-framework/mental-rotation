@@ -22,7 +22,7 @@ mrot_lme_data <- mrot_rt_trial |>
   ) |>
   select(site_label, user_id, run_id,  matches("age"), trial_number,
          item_group, stimulus, angle, angle_sc, rt_s, log_rt, adaptive, task,
-         item_original)  # image id, for the slope-contrast checks (Table S16)
+         item_original)  # image id, for the slope-contrast checks (Table S8)
 
 # effects code all factors
 contrasts(mrot_lme_data$site_label) <- contr.sum(levels(mrot_lme_data$site_label))
@@ -169,7 +169,7 @@ common_contrast <- hypotheses(
   as_tibble() |> as.list()
 
 # The shared-angle contrast is small and not robust: the Results report it
-# under the paper's model and under two checks (Table S16).
+# under the paper's model and under two checks (Table S8).
 source(here("helper", "slope_contrast_checks.R"))
 contrast_checks <- slope_contrast_checks(mrot_lme_data, deg = deg)
 contrast_check <- \(nm) contrast_checks |> filter(check == nm)
@@ -334,8 +334,9 @@ rt_summary <- mrot_lme_data |>
 # set up various lists and functions for reporting model results in text
 
 angle_stats <- mrot_lme_data |>
-  summarise(age_mean = mean(age),
-            age_sd = sd(age),
+  # age summaries are per assessment (one age per run), not weighted by trials
+  summarise(age_mean = mean(age[!duplicated(run_id)]),
+            age_sd = sd(age[!duplicated(run_id)]),
             age_min = min(age),
             age_max = max(age),
             n_trials = n(),
@@ -348,11 +349,11 @@ mod_stats_tbl <- full_mod_stats |> as_tibble() |>
   mutate(RMSE_exp = exp(RMSE)) |>
   mutate(across(everything(), \(x) round(x, 2)))
 
-slope_str <- \(s) glue("$\\beta$ = {fmt_est(s$estimate)}, SE = {fmt_se(s$std.error)}, p {s$p.value}")
+slope_str <- \(s) glue("*b* = {fmt_est(s$estimate)}, SE = {fmt_se(s$std.error)}, *p* {s$p.value}")
 slope <- \(v) pred_slopes_tbl |> filter(value == v)
-interp_str <- \(s) glue("$\\beta$ = {fmt_est(s$estimate)}, {s$interpretation}")
+interp_str <- \(s) glue("*b* = {fmt_est(s$estimate)}, {s$interpretation}")
 
-slope_diff_str <- \(s) glue("Δ = {fmt_est(s$estimate)}, SE = {fmt_se(s$std.error)}, p {s$p.value}")
+slope_diff_str <- \(s) glue("Δ*b* = {fmt_est(s$estimate)}, SE = {fmt_se(s$std.error)}, *p* {s$p.value}")
 slope_diff <- \(h) pred_slope_tests_tbl |> filter(hypothesis == h)
 ```
 
@@ -365,7 +366,7 @@ slope_diff <- \(h) pred_slope_tests_tbl |> filter(hypothesis == h)
 # table shows both and the discrepancy is visible rather than resolved silently.
 common_contrast_row <- tibble(
   predictor = "item_group",
-  value = "(3D) - (2D), 40-120° only",
+  value = "(3D) - (2D), 40–120° only",
   estimate = common_contrast$estimate,
   std.error = common_contrast$std.error,
   p.value = fmt_p(common_contrast$p.value),
@@ -396,7 +397,12 @@ slopes_tbl <- bind_rows(
          interpretation = if_else(p_num < 0.05, interpretation, paste(interpretation, "(ns)"))) |>
   select(-p_num) |>
   mutate(across(matches("estimate"), \(x) round(x, 2))) |>
-  mutate(std.error = std.error |> round(3))
+  mutate(std.error = std.error |> round(3)) |>
+  # APA print form: "(3D) - (2D)" -> "3D − 2D"; fmt_est gives true minus signs
+  # and turns -0.00 into 0.00
+  mutate(value = value |>
+           str_replace("^\\(([^()]*)\\) - \\(([^()]*)\\)", "\\1 \u2212 \\2"),
+         estimate = fmt_est(estimate))
 ```
 
 ```{r}
@@ -404,7 +410,7 @@ slopes_tbl <- bind_rows(
 
 # The Discussion says too few 5-7-year-olds at the Colombian sites have a 3D
 # slope to estimate one, and that from age 8 the 3D slope is clearly positive at
-# every site. Both are computed here, with per-assessment slopes as in Table S8.
+# every site. Both are computed here, with per-assessment slopes as in Table S11.
 source(here("helper", "run_slopes.R"))
 slopes_3d <- run_angle_slopes(mrot_rt_trial, "3d", deg = deg, min_trials = min_trials)
 young_band <- levels(mrot_rt_trial$age_group)[1]
@@ -412,7 +418,7 @@ colombian <- c("uniandes-co-bogota", "uniandes-co-rural")
 young_3d_n <- slopes_3d |>
   filter(age_group == young_band, site_label %in% colombian) |>
   count(site_label) |> arrange(n)
-m5_young_3d_n <- glue("{young_3d_n$n[1]} and {young_3d_n$n[2]} children")
+m5_young_3d_n <- glue("{young_3d_n$n[1]} and {young_3d_n$n[2]} assessments")
 older_3d_lo <- slopes_3d |>
   filter(age_group != young_band) |>
   summarise(lo = mean(slope) - 1.96 * sd(slope) / sqrt(n()), .by = c(site_label, age_group))
@@ -427,4 +433,15 @@ ci_2d <- run_angle_slopes(mrot_rt_trial, "2d", deg = deg, min_trials = min_trial
 if (main_analysis) stopifnot(sum(ci_2d$young_colombian) == 2,
                              all(ci_2d$lo[ci_2d$young_colombian] <= 0),
                              all(ci_2d$lo[!ci_2d$young_colombian] > 0))
+```
+
+```{r}
+#| label: accuracy-screens
+
+# age gradient with and without assessments near chance, for the Discussion
+# (the same computation as Tables S11 and S12 in the supplement)
+source(here("helper", "accuracy_screens.R"))
+# slope among the least accurate assessments, the 40-60% band of the
+# supplement's accuracy bins, for the Discussion
+low_acc_slopes <- filter(guess_run_slopes, acc >= 0.4, acc < 0.6)$slope
 ```

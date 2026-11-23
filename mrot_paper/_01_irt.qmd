@@ -26,5 +26,12 @@ mrot_rasch_scalar <- mod_tbl |>
 # (Rounding each BIC before subtracting gives 416 where the table shows 417.)
 delta_bic_rasch <- mrot_rasch_scalar$d_BIC
 delta_bic_configural <- mrot_2pl_configural$d_BIC
+# Configural vs metric, the comparison behind "at least metric invariance" in the
+# abstract (unrounded BICs; agrees with the table's 379 - 11).
+bic_2pl <- mrot_models |> filter(itemtype == "2pl") |> select(invariance, BIC) |> deframe()
+delta_bic_metric_configural <- round(bic_2pl[["configural"]] - bic_2pl[["metric"]])
 bic_2pl_scalar <- as.character(mrot_2pl_scalar$BIC)
+
+# correlation between the 2D and 3D factors (06_dimensionality.qmd, Table S2)
+dim_r_two_factor <- read_rds(here("models/mrot_dimensionality.rds"))$r_two_factor
 ```

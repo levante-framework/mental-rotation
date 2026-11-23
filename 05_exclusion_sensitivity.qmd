@@ -79,6 +79,8 @@ run_scenario <- function(exclusions, paper) {
   file.create(file.path(dir, ".here"))  # makes here() resolve to this directory
   file.copy(here("data"), dir, recursive = TRUE)
   file.copy(here("helper"), dir, recursive = TRUE)
+  # the paper quotes the dimensionality results (06), which are not rerun here
+  file.copy(here("models/mrot_dimensionality.rds"), file.path(dir, "models"))
   for (nb in c("02_fit_irt", "03_prior_sensitivity", "04_reliability")) {
     knitr::purl(here(paste0(nb, ".qmd")), output = file.path(dir, paste0(nb, ".R")),
                 quiet = TRUE)

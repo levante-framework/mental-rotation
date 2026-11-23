@@ -1,5 +1,5 @@
 # Bound on the sex difference in ability (male - female), overall and by age
-# band. Shared by the Results (_03_sex_diffs.qmd) and Table S14.
+# band. Shared by the Results (_03_sex_diffs.qmd) and Table S9.
 #
 # Differences are scaled by the residual SD of ability after age x site, not by
 # the total SD: the total SD includes differences between sites and ages, which

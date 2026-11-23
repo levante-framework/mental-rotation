@@ -125,6 +125,7 @@ sex_slope_diffs <- slopes(sex_mod,
   mutate(estimate_rt = exp(estimate)) |>
   mutate(interpretation = mult_to_pct(estimate_rt, "steeper", "flatter"),
          p.value = map_chr(p.value, fmt_p))
+stopifnot(nrow(sex_slope_diffs) == 1)  # girls vs boys only
 ```
 
 ```{r}
@@ -206,8 +207,9 @@ rt_summary_sex <- mrot_lme_data_sex |>
 #| label: sex-rt-results
 
 rt_sex_stats <- mrot_lme_data_sex |>
-  summarise(age_mean = mean(age),
-            age_sd = sd(age),
+  # age summaries are per assessment (one age per run), not weighted by trials
+  summarise(age_mean = mean(age[!duplicated(run_id)]),
+            age_sd = sd(age[!duplicated(run_id)]),
             age_min = min(age),
             age_max = max(age),
             n_trials = n(),
@@ -271,7 +273,7 @@ ability_sex_preds <- avg_predictions(ability_sex_mod,
 
 sd_ability <- sd(mrot_df_sex$ability)
 # Residual SD after age x site: the scale for the per-site sex differences
-# (Table 5) and the overall bound (helper/sex_bounds.R), since the total SD
+# (Table S10) and the overall bound (helper/sex_bounds.R), since the total SD
 # includes site and age differences that a sex difference is not measured against.
 sd_ability_resid <- sd(resid(lm(ability ~ age * site_label, data = mrot_df_sex)))
 ability_comps <- comparisons(
@@ -296,21 +298,8 @@ ability_slope_diffs <- slopes(
   mutate(p.value = map_chr(p.value, fmt_p))
 
 # The claim that the sex null holds at every site needs testing rather than
-# asserting, so the contrast is taken within each site and the sex-by-site
-# interaction is tested directly. Estimates are rescaled into SDs of ability so
-# they can be read against the effect sizes reported in the meta-analytic
-# literature.
-ability_sex_by_site <- comparisons(
-  ability_sex_mod,
-  newdata = mrot_df_sex,
-  re.form = NA,
-  variables = "sex",
-  by = "site_label"
-) |> as_tibble() |>
-  mutate(across(c(estimate, conf.low, conf.high), \(x) x / sd_ability_resid)) |>
-  select(site_label, estimate, conf.low, conf.high, p.value) |>
-  # fmt_p prefixes "= " for inline use, which reads oddly under a p-value heading
-  mutate(p.value = map_chr(p.value, fmt_p) |> str_remove("^= "))
+# asserting: the within-site contrasts are in the supplement (Table S10), and the
+# sex-by-site interaction is tested directly here.
 
 # likelihood ratio test of the sex-by-site interaction (ML fits, as REML
 # likelihoods are not comparable across different fixed-effect structures)
@@ -339,7 +328,7 @@ sex_bound_latent <- with(sex_bounds$overall, max(abs(c(lo_latent, hi_latent))))
 sex_by_age <- sex_bounds$by_age
 sex_age_row <- \(band) sex_by_age[sex_by_age$group == band, ]
 sex_age_ci <- \(band) with(sex_age_row(band),
-  sprintf("%+.2f SD, 95%% CI [%.2f, %.2f]", est_sd, lo_sd, hi_sd) |> str_replace("^\\+-", "-"))
+  sprintf("%s SD, 95%% CI [%s, %s]", fmt_signed(est_sd), fmt_est(lo_sd), fmt_est(hi_sd)))
 if (main_analysis) stopifnot(
   sex_bounds$overall$hi_sd < 0.20, sex_bounds$overall$hi_latent < 0.20,
   all(sex_by_age$p > .05),

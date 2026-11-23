@@ -2,7 +2,7 @@
 # under the paper's model and two checks: adding a random intercept for each
 # stimulus image, and restricting to adaptive (CAT) runs, where 3D items appear
 # throughout the session rather than only at the end. Shared by the Results
-# (_02_angle_sensitivity.qmd) and Table S16, so the two cannot disagree.
+# (_02_angle_sensitivity.qmd) and Table S8, so the two cannot disagree.
 #
 # lme_data is the RT model data built in _02 (and mirrored in the supplement),
 # which must carry item_original, the image id.

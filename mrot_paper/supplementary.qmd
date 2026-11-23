@@ -2,12 +2,30 @@
 title: "Supplementary material"
 subtitle: "Mental rotation in children aged 5--13: a cross-site comparison in three countries"
 bibliography: library_mrot.bib
+# same APA 7 style as the main text (apaquarto's CSL)
+csl: _extensions/wjschne/apaquarto/apa.csl
 format:
   pdf:
     documentclass: article
     geometry: margin=1in
-    fig-pos: "H"
+    fig-pos: "htbp"
+    # let figures take more of a page beside text, so pages fill without gaps
+    include-in-header:
+      text: |
+        \renewcommand{\topfraction}{0.9}
+        \renewcommand{\bottomfraction}{0.8}
+        \renewcommand{\textfraction}{0.07}
+        \renewcommand{\floatpagefraction}{0.8}
+        % tables stay in their own section; only figures float
+        \usepackage{float}
+        \floatplacement{table}{H}
+        % keeps short tables from splitting across a page break
+        \usepackage{needspace}
   docx: default
+# removes the space in "Table S 1" / "Figure S 1"
+filters:
+  - path: s-labels.lua
+    at: post-render
 crossref:
   fig-title: "Figure S"
   tbl-title: "Table S"
@@ -42,6 +60,22 @@ library(knitr)
 {{< include _00_data_prep.qmd >}}
 
 ```{r}
+#| label: supp-minus-signs
+
+# APA print form: true minus signs on negative numbers, applied to every inline
+# value and every table in this document rather than call by call.
+local({
+  inline_default <- knitr::knit_hooks$get("inline")
+  knitr::knit_hooks$set(inline = \(x) minus_text(inline_default(x)))
+})
+kable_apa <- function(...) {
+  k <- knitr::kable(...)
+  k[] <- minus_text(k)   # [] keeps the kable class and format attributes
+  k
+}
+```
+
+```{r}
 #| label: supp-rt-summaries
 
 # Per-run and per-cell response-time summaries used in the sections below.
@@ -69,7 +103,7 @@ mrot_lme_data <- mrot_rt_trial |>
   ) |>
   select(site_label, user_id, run_id,  matches("age"), trial_number,
          item_group, stimulus, angle, angle_sc, rt_s, log_rt, adaptive, task,
-         item_original)  # image id, for the slope-contrast checks (Table S16)
+         item_original)  # image id, for the slope-contrast checks (Table S8)
 
 # effects code all factors
 
@@ -94,28 +128,457 @@ supp_rt_cells <- supp_rt_runs |>
   mutate(se = sd / sqrt(pmax(n, 1)), lwr = y - 1.96 * se, upr = y + 1.96 * se)
 ```
 
-# Task materials
+```{r}
+#| label: supp-kable-na
 
+# empty cells (e.g. 3D items at 160°, never administered) print as dashes
+options(knitr.kable.NA = "--")
+```
+
+# Task materials
 
 ## Example items
 
 ```{r}
-#| label: apx-mrot-example-items
+#| label: fig-mrot-example-items
 #| fig-cap: "Example items for 2D and 3D rotation."
 #| out-width: "100%"
 #| fig-align: "center"
 
-knitr::include_graphics("images/mrot_item_examples.pdf")
-
-# library(pdftools)
-# pdf_convert("mrot_item_examples.pdf", format = "png", dpi = 300,
-#             filenames = "mrot_item_examples.png")
+# Word cannot reliably display a PDF image, so docx uses a 300 dpi PNG copy
+# (made with: pdftoppm -png -r 300 -singlefile mrot_item_examples.pdf mrot_item_examples)
+knitr::include_graphics(if (knitr::is_latex_output()) "images/mrot_item_examples.pdf"
+                        else "images/mrot_item_examples.png")
 ```
 
+\clearpage
 
+# Sensitivity to the exclusion criteria
+
+The main analyses exclude assessments collected on an early build of the task,
+assessments with fewer than `r min_trials` trials, assessments from children outside the
+target age range of 5 to 13 years inclusive, and repeat assessments within `r min_gap_months` months of an
+earlier one (see Methods). To check that these choices do not drive the results,
+the whole pipeline (IRT calibration, invariance comparison, reliability, and the
+response time and ability models) was rerun keeping every assessment with a
+recorded age and an ability score. @tbl-exclusion-sensitivity compares the headline results. None
+changes in direction or significance.
+
+```{r}
+#| label: tbl-exclusion-sensitivity
+#| tbl-cap: "**Headline results with and without the exclusions.** The main analysis applies the exclusions described in the Methods. The second column reruns every analysis on all assessments with a recorded age and an ability score. Invariance results are under the LEVANTE slope prior. Sex differences in ability are in standard deviations of ability, with 95% confidence intervals."
+
+stopifnot(!is.null(excl_sens), setequal(excl_sens$exclusions, c("main", "relaxed")))
+
+excl_rows <- excl_sens |>
+  mutate(
+    sample   = glue("{format(n_children, big.mark = ',')} children, {format(n_runs, big.mark = ',')} assessments"),
+    best     = str_replace(best_model, "^2pl", "2PL") |> str_replace("^rasch", "Rasch"),
+    dbic     = as.character(round(dbic_configural)),
+    sex_sd   = glue("{fmt_signed(sex_sd)} [{fmt_est(sex_sd_lo)}, {fmt_est(sex_sd_hi)}]"),
+    age_sex  = paste0("p ", map_chr(age_sex_p, fmt_p)),
+    sex_site = glue("$\\chi^2$({sex_site_df}) = {sprintf('%.2f', sex_site_chisq)}, p {map_chr(sex_site_p, fmt_p)}"),
+    angle    = glue("{angle_str} ({angle_pct})"),
+    rt_sex   = glue("{rt_sex_str} (boys {rt_sex_pct})")
+  ) |>
+  select(exclusions, sample, best, dbic, age_str, sex_sd, age_sex, sex_site, angle, rt_sex) |>
+  mutate(across(everything(), as.character)) |>
+  pivot_longer(-exclusions, names_to = "result") |>
+  pivot_wider(names_from = exclusions, values_from = value) |>
+  mutate(result = recode_values(result,
+    "sample" ~ "Sample",
+    "best" ~ "Preferred invariance model (BIC)",
+    "dbic" ~ "ΔBIC, configural vs. preferred",
+    "age_str" ~ "Age effect on ability ($\\theta$ per year)",
+    "sex_sd" ~ "Sex difference in ability (SD)",
+    "age_sex" ~ "Age × sex interaction in ability",
+    "sex_site" ~ "Sex × site interaction in ability",
+    "angle" ~ "Angle effect on response time (per 40°)",
+    "rt_sex" ~ "Sex difference in response time")) |>
+  select(result, main, relaxed)
+
+# % starts a comment in LaTeX, and the cells carry inline math, so they are
+# passed through unescaped
+if (knitr::is_latex_output()) {
+  excl_rows <- excl_rows |> mutate(across(everything(), \(x) str_replace_all(x, "%", "\\\\%")))
+  # markdown italics (*b*, *p*) are not processed inside a raw LaTeX table
+  excl_rows <- excl_rows |> mutate(across(everything(), \(x) str_replace_all(x, "\\*([^*]+)\\*", "\\\\textit{\\1}")))
+}
+
+# The format is set explicitly: left to knitr inside Quarto, the cells are
+# escaped despite escape = FALSE, and the math prints as literal text
+excl_tbl <- kable_apa(
+  excl_rows,
+  format = if (knitr::is_latex_output()) "latex" else "pipe",
+  col.names = c("Result", "Main analysis", "Without exclusions"),
+  booktabs = TRUE, linesep = "", escape = FALSE, align = c("l", "l", "l")
+)
+if (knitr::is_latex_output()) {
+  excl_tbl <- excl_tbl |>
+    kableExtra::kable_styling(font_size = 9) |>
+    kableExtra::column_spec(1, width = "4.2cm") |>
+    kableExtra::column_spec(2:3, width = "5.4cm")
+}
+excl_tbl
+```
+
+# Dimensionality
+
+```{r}
+#| label: dimensionality-data
+
+# from 06_dimensionality.qmd
+dimensionality <- read_rds(here("models/mrot_dimensionality.rds"))
+dim_cmp <- dimensionality$comparison
+dim_bic <- \(m) dim_cmp$BIC[dim_cmp$model == m]
+dim_bf <- dimensionality$bifactor
+dim_f2 <- fmt_r   # all bounded by 1 (r, ECV, omega, loadings): no leading zero
+dim_n_items <- ncol(read_rds(here("models/mrot/multigroup_dataset/overlap_items/mrot_2pl_f1_scalar.rds"))@data)
+
+# the text's claims
+stopifnot(
+  dim_bic("two_factor") < dim_bic("one_factor"),
+  dim_bic("testlet") > dim_bic("two_factor"),
+  dimensionality$r_two_tier > dimensionality$r_two_factor,
+  dim_bf$ecv > 0.70, dim_bf$omega_h > 0.80,
+  dim_bf$loading_2d_general > dim_bf$loading_3d_general,
+  dim_bf$loading_3d_specific > dim_bf$loading_3d_general
+)
+```
+
+The IRT models in the main text assume a single latent factor, with the 3D items serving as harder items of the same kind as the 2D items. We tested this assumption by fitting five models to the `r dim_n_items` trials used in the invariance comparison, with the same priors and fixed guessing parameter as the main models (@tbl-dimensionality). These were a single-factor model, a model with correlated 2D and 3D factors, a bifactor model with a general factor and a factor specific to the 3D items, a testlet model with a general factor and a factor for each IRT item to capture dependence among its trials, and a two-tier model combining correlated 2D and 3D factors with the IRT item factors.
+
+Two correlated factors fit better than one ($\Delta$BIC = `r round(dim_bic("one_factor") - dim_bic("two_factor"))`), and the correlation between them was modest (*r* = `r dim_f2(dimensionality$r_two_factor)`, and `r dim_f2(dimensionality$r_two_tier)` after accounting for dependence among trials of the same item in the two-tier model; estimated separately by site, `r dim_f2(min(dimensionality$site_r$r))` to `r dim_f2(max(dimensionality$site_r$r))`). The testlet model fit considerably worse than the two-factor model ($\Delta$BIC = `r round(dim_bic("testlet") - dim_bic("two_factor"))`), so the separate 3D factor is not explained by dependence among trials of the same item. In the bifactor model the general factor accounted for most of the common variance (explained common variance, ECV = `r dim_f2(dim_bf$ecv)`) and of the reliable variance in the total score ($\omega_h$ = `r dim_f2(dim_bf$omega_h)`; $\omega_h/\omega_{total}$ = `r dim_f2(dim_bf$omega_ratio)`), above conventional thresholds for treating a scale as essentially unidimensional [@rodriguez2016evaluating]. The general factor was, however, defined mainly by the 2D items (mean standardized loading `r dim_f2(dim_bf$loading_2d_general)`). The 3D items loaded more strongly on their specific factor (`r dim_f2(dim_bf$loading_3d_specific)`) than on the general factor (`r dim_f2(dim_bf$loading_3d_general)`), and only `r round(100 * dim_bf$ecv_3d_items)`% of their common variance was shared with it.
+
+The task score can therefore be treated as essentially unidimensional, which supports using a single ability estimate in the main analyses. This does not establish that the 3D and 2D items measure the same ability. The 3D item set is small (three IRT items) and 3D items were presented only after the 2D items in fixed-form assessments, so these results cannot distinguish a partly distinct 3D ability from properties of this particular item set.
+
+```{r}
+#| label: tbl-dimensionality
+#| tbl-cap: "**Dimensionality of the task.** Models fitted to the trials used in the invariance comparison, pooled across sites, with the priors and fixed guessing parameter of the main models. ΔBIC and ΔAIC are measured from the best model on each criterion. Item factors capture dependence among trials of the same IRT item."
+
+dim_cmp |>
+  mutate(model = recode_values(model,
+           "one_factor" ~ "One factor",
+           "two_factor" ~ "Two correlated factors (2D, 3D)",
+           "bifactor" ~ "Bifactor: general + 3D-specific",
+           "testlet" ~ "Testlet: general + item factors",
+           "two_tier" ~ "Two-tier: 2D, 3D + item factors"),
+         across(c(BIC, AIC), \(x) sprintf("%.0f", x)),
+         across(c(dBIC, dAIC), \(x) sprintf("%.1f", x))) |>
+  select(model, n_pars, BIC, dBIC, AIC, dAIC) |>
+  kable_apa(col.names = c("Model", "Parameters", "BIC", "ΔBIC", "AIC", "ΔAIC"),
+               booktabs = TRUE, linesep = "", align = c("l", "r", "r", "r", "r", "r"))
+```
+
+# Angular sensitivity
+
+```{r}
+#| label: supp-weight-models
+#| cache: true
+
+# Refit the main-text angle model here: marginal effects over a balanced grid
+# require the fitted model object, which the summaries above do not carry.
+full_mod_supp <- lmer(log_rt ~ angle_sc * stimulus * site_label * age_sc +
+                        trial_number * stimulus +
+                        adaptive * stimulus +
+                        (1 + angle_sc | user_id),
+                      data = mrot_lme_data, REML = FALSE,
+                      control = lmerControl(optimizer = "bobyqa"))
+
+# Balanced grid, built as in _02_angle_sensitivity.qmd
+stim_map_supp <- mrot_lme_data |> distinct(angle, angle_sc, item_group, stimulus)
+angle_levels_supp <- mrot_lme_data |> distinct(angle) |> arrange(angle)
+age_seq_supp <- seq(min(mrot_lme_data$age_sc), max(mrot_lme_data$age_sc), length.out = 100)
+
+pred_grid_supp <- datagrid(angle_sc = unique, stimulus = unique, site_label = unique,
+                           age_sc = age_seq_supp, trial_number = mean, adaptive = unique,
+                           newdata = mrot_lme_data) |>
+  select(rowid, angle_sc, stimulus, site_label, age_sc, adaptive, trial_number) |>
+  mutate(age = age_sc * sd(mrot_lme_data$age) + mean(mrot_lme_data$age),
+         age = map_dbl(age, \(a) max(a, min(mrot_lme_data$age))),
+         age_group = cut(age, breaks = age_breaks, labels = age_band_labels,
+                         include.lowest = FALSE, right = FALSE),
+         task = "mrot") |>
+  inner_join(stim_map_supp, by = c("angle_sc", "stimulus")) |>
+  left_join(mrot_lme_data |> distinct(angle, angle_sc), by = c("angle", "angle_sc"))
+
+slopes_by <- function(newdata, pred) {
+  slopes(full_mod_supp, newdata = newdata, re.form = NA,
+         variables = "angle_sc", by = pred) |>
+    as_tibble() |> rename(value = !!pred) |>
+    transmute(predictor = pred, value = as.character(value), estimate)
+}
+
+weight_compare <- map(c("task", "item_group", "site_label", "age_group"), \(pred) {
+  left_join(slopes_by(mrot_lme_data, pred) |> rename(observed = estimate),
+            slopes_by(pred_grid_supp, pred) |> rename(grid = estimate),
+            by = c("predictor", "value"))
+}) |> list_rbind() |> filter(!is.na(value), value != "NA")
+
+# Quantities quoted in the text, so they track the fitted model.
+at_mean_age <- mrot_lme_data |> mutate(age_sc = 0)
+
+item_slopes <- \(nd) slopes(full_mod_supp, newdata = nd, re.form = NA,
+                           variables = "angle_sc", by = "item_group") |> as_tibble()
+item_contrast <- \(nd) slopes(full_mod_supp, newdata = nd, re.form = NA,
+                             variables = "angle_sc", by = "item_group",
+                             hypothesis = "b2 - b1 = 0") |> as_tibble()
+
+obs_item   <- item_slopes(mrot_lme_data)
+grid_item  <- item_slopes(pred_grid_supp)
+fixed_item <- item_slopes(at_mean_age)
+
+sl  <- \(tbl, g) sprintf("%.3f", tbl$estimate[tbl$item_group == g])
+age_share_pct <- round(100 * abs(item_contrast(at_mean_age)$estimate) /
+                         abs(item_contrast(pred_grid_supp)$estimate))
+fixed_ctr <- item_contrast(at_mean_age)
+
+youngest <- levels(mrot_lme_data$age_group)[1]
+young_row <- weight_compare |> filter(predictor == "age_group", value == youngest)
+stopifnot(nrow(young_row) == 1)
+```
+
+## Full 0--360° rotation functions
+
+```{r}
+#| label: supp-full-angle-data
+
+# Cell means across the full 0-360 range, used by the figure and by the
+# mirror-pair counts quoted in this section.
+full_angle_cell <- mrot_rt_trial |>
+  filter(correct == 1, trial_number != 1, is.finite(log_rt), !is.na(angle_full)) |>
+  summarise(m = mean(log_rt), .by = c(user_id, stimulus, angle_full)) |>
+  summarise(n_child = n(), mean_log = mean(m), se = sd(m) / sqrt(n()),
+            .by = c(stimulus, angle_full)) |>
+  mutate(rt = exp(mean_log), lo = exp(mean_log - 1.96 * se), hi = exp(mean_log + 1.96 * se))
+
+# Each rotation below 180 paired with the rotation above it that shortest-path
+# recoding maps to the same disparity. 3D items were only ever administered
+# above 180, so they have no mirror and are dropped.
+mirror_pairs <- full_angle_cell |>
+  filter(stimulus != "shape") |>
+  mutate(disparity = pmin(angle_full, 360 - angle_full),
+         side = if_else(angle_full <= 180, "below", "above")) |>
+  select(stimulus, angle_full, disparity, side, rt, lo, hi) |>
+  pivot_wider(id_cols = c(stimulus, disparity), names_from = side,
+              values_from = c(angle_full, rt, lo, hi)) |>
+  filter(!is.na(rt_below), !is.na(rt_above)) |>
+  mutate(pct = 100 * (rt_above / rt_below - 1),
+         reliable = lo_above > hi_below | lo_below > hi_above,
+         stimulus = recode(stimulus, duck = "2D (duck)", rabbit = "2D (rabbit)")) |>
+  arrange(stimulus, disparity)
+
+# counts and magnitudes quoted in the text, so they track the data
+mp_n <- nrow(mirror_pairs)
+mp_reliable <- sum(mirror_pairs$reliable)
+# a pair is "consistent" when both stimuli deviate in the same direction
+mp_dir <- mirror_pairs |>
+  summarise(consistent = n_distinct(sign(pct)) == 1,
+            both_reliable = all(reliable),
+            mean_pct = mean(abs(pct)), .by = disparity)
+mp_at <- \(d) mp_dir |> filter(disparity == d)
+```
+
+The primary analyses model angular disparity as the shortest path to upright, capped at 180°, so a 320° rotation is treated as a 40° disparity. @fig-full-angle tests this assumption by plotting response time across the full 0--360° range. The 2D stimuli, presented in both rotational directions, show the inverted-U about 180° that the recoding predicts, peaking at 200° (180° was not administered) and returning to roughly their 40° level by 320°. The recoding is a good approximation rather than an exact description. Of the `r mp_n` pairs of rotations that map to the same disparity, `r mp_reliable` differ by more than their 95% confidence intervals allow, but only the 160°/200° pair does so in the same direction for both stimuli, with responses above 180° slower by around `r round(mp_at(160)$mean_pct)`%, which suggests that the function peaks slightly above 180°. The 3D figures were supplied only at 240°, 280°, and 320°, so this check is restricted to the 2D stimuli.
+
+```{r}
+#| label: fig-full-angle
+#| fig-cap: "Response time by full rotation angle, before shortest-path recoding. Points are geometric means of participant-level mean log response times; ribbons are 95% confidence intervals. Correct responses only, excluding each assessment's first trial; adaptive and fixed-form assessments are pooled. The y-axis is log-scaled, so a constant multiplicative difference appears as a constant vertical distance. 2D stimuli were presented in both rotational directions and show the expected inverted-U about 180°; the available 3D stimuli were supplied only at rotations greater than 180°, so only the descending limb is observed for them."
+#| fig-width: 7
+#| fig-height: 4.5
+
+stim_labs <- c(duck = "2D (duck)", rabbit = "2D (rabbit)", shape = "3D")
+
+ggplot(full_angle_cell, aes(angle_full, rt, colour = stimulus,
+                            shape = stimulus, linetype = stimulus)) +
+  annotate("segment", x = 180, xend = 180, y = 1.9, yend = 9, colour = "grey75",
+           linewidth = .35, linetype = "22") +
+  annotate("text", x = 180, y = 9.6, label = "180\u00b0", size = 3, colour = "grey40") +
+  geom_ribbon(aes(ymin = lo, ymax = hi, fill = stimulus), alpha = .14, colour = NA) +
+  geom_line(linewidth = .65) +
+  geom_point(size = 2.1, fill = "white", stroke = .85) +
+  scale_y_log10(breaks = c(2, 3, 4, 6, 8), labels = \(x) paste0(x, "s"),
+                limits = c(1.85, 10)) +
+  scale_x_continuous(breaks = sort(unique(full_angle_cell$angle_full)),
+                     labels = \(x) paste0(x, "\u00b0")) +
+  .scale_colour_stimulus(labels = stim_labs) +
+  scale_fill_manual(values = stimulus_pal, labels = stim_labs) +
+  scale_shape_manual(values = c(21, 22, 24), labels = stim_labs) +
+  scale_linetype_manual(values = c("solid", "solid", "22"), labels = stim_labs) +
+  labs(x = "Full rotation angle", y = "Response time (log scale)",
+       colour = NULL, fill = NULL, shape = NULL, linetype = NULL) +
+  theme_minimal(base_size = 11) +
+  theme(legend.position = "bottom", panel.grid.minor = element_blank(),
+        panel.grid.major.x = element_blank(),
+        panel.grid.major.y = element_line(colour = "grey91", linewidth = .3),
+        axis.line = element_line(colour = "grey70", linewidth = .3))
+```
+
+\clearpage
+
+## Response time scale: multiplicative versus additive
+
+```{r}
+#| label: supp-scale-models
+#| cache: true
+
+# The same specification fitted to untransformed RT, for comparison.
+m_raw_supp <- lmer(rt_s ~ angle_sc * stimulus * site_label * age_sc +
+                     trial_number * stimulus + adaptive * stimulus +
+                     (1 + angle_sc | user_id),
+                   data = mrot_lme_data, REML = FALSE,
+                   control = lmerControl(optimizer = "bobyqa"))
+
+scale_rows <- function(mod, pred, scale) {
+  slopes(mod, newdata = mrot_lme_data, re.form = NA,
+         variables = "angle_sc", by = pred) |>
+    as_tibble() |> rename(value = !!pred) |>
+    transmute(predictor = pred, value = as.character(value), scale, estimate)
+}
+preds <- c("task", "item_group", "site_label", "age_group")
+scale_compare <- bind_rows(
+  map(preds, \(p) scale_rows(full_mod_supp, p, "log")) |> list_rbind(),
+  map(preds, \(p) scale_rows(m_raw_supp,    p, "raw")) |> list_rbind()
+) |>
+  mutate(shown = if_else(scale == "log",
+                         sprintf("%.1f%%", 100 * (exp(estimate) - 1)),
+                         sprintf("%.1f", 1000 * estimate / 40))) |>
+  select(-estimate) |>
+  pivot_wider(names_from = scale, values_from = shown)
+
+# Rotation rate in the units of the original chronometric work. angle_sc is
+# scaled so one unit is 40 degrees and rt_s is in seconds, so the additive
+# slope is seconds per 40 degrees and 40 / slope is degrees per second.
+raw_est <- map(preds, \(p) scale_rows(m_raw_supp, p, "raw")) |> list_rbind()
+scale_rates <- raw_est |> transmute(predictor, value, rate = 40 / estimate)
+rate_of <- \(v) sprintf("%.0f", scale_rates$rate[scale_rates$value == v])
+
+# Box-Cox needs an lm, so lambda is estimated from a fixed-effects simplification.
+bc <- MASS::boxcox(lm(rt_s ~ angle_sc * stimulus + site_label + age_sc,
+                      data = mrot_lme_data),
+                   lambda = seq(-0.4, 0.6, 0.01), plotit = FALSE)
+bc_lambda <- bc$x[which.max(bc$y)]
+bc_ci <- range(bc$x[bc$y > max(bc$y) - qchisq(.95, 1) / 2])
+
+# Likelihoods on different response scales are not comparable without the
+# Jacobian: f_Y(y) = f_Z(log y) / y, so subtract sum(log y) to express the
+# log-scale fit on the seconds scale.
+aic_log_on_raw <- -2 * (as.numeric(logLik(full_mod_supp)) - sum(mrot_lme_data$log_rt)) +
+  2 * attr(logLik(full_mod_supp), "df")
+aic_gap <- round(AIC(m_raw_supp) - aic_log_on_raw)
+```
+
+Response times are modeled on a log scale throughout, so the angle slopes in the main text are multiplicative costs, a constant percentage increase per 40°, whereas the classic chronometric result [@shepard1971mental] is additive, a constant increment per degree. @tbl-scale-compare gives the angle slope from the main-text model and from the same specification fitted to untransformed response times. The two agree on direction and, except that uniandes-co-rural and western-ca exchange rank, on ordering, including a monotonic age gradient. The 2D and 3D items have almost identical multiplicative costs but additive costs that differ by a factor of two, because the same proportional cost is applied to a 3D baseline that is 2.28 times higher. In the units used by @shepard1971mental, the estimates correspond to `r rate_of("mrot")`° per second overall, `r rate_of("2d")`° per second for the 2D stimuli and `r rate_of("3d")`° per second for the 3D stimuli, against roughly 60° per second for their adult participants rotating three-dimensional block figures. These rates are not directly comparable with the original, which used different stimuli, a different response format, and adult participants. The log scale fits these data better. A Box-Cox analysis returns $\lambda$ = `r sprintf("%.2f", bc_lambda)` (95% CI [`r sprintf("%.2f", bc_ci[1])`, `r sprintf("%.2f", bc_ci[2])`]), excluding the untransformed scale ($\lambda$ = 1), and with a Jacobian correction, needed to compare likelihoods on different response scales, the log-scale model is favored by `r format(aic_gap, big.mark = ",")` AIC units. These comparisons concern the adequacy of the statistical model, not whether mental rotation itself proceeds multiplicatively, and $\lambda$ was estimated from a fixed-effects simplification, as the Box-Cox routine does not accommodate random effects.
+
+```{r}
+#| label: tbl-scale-compare
+#| tbl-cap: "Angle slope under the two response-time scales, from the same model specification. The log column gives the multiplicative cost (percentage increase in response time per 40° of rotation); the additive column gives the equivalent rate in milliseconds per degree, the unit used in the chronometric literature. Both are average marginal effects over the observed trials."
+
+scale_compare |>
+  left_join(scale_rates |> mutate(rate = sprintf("%.0f", rate)),
+            by = c("predictor", "value")) |>
+  mutate(predictor = recode(predictor, task = "Overall", item_group = "Item type",
+                            site_label = "Site", age_group = "Age group"),
+         value = value |>
+           str_replace_all(c("^mrot$" = "All trials", "^2d$" = "2D", "^3d$" = "3D"))) |>
+  kable_apa(col.names = c("", "Level", "Log scale (% per 40°)",
+                             "Additive scale (ms/degree)", "Rate (°/sec)"),
+               booktabs = TRUE, linesep = "", align = c("l", "l", "r", "r", "r"))
+```
+
+## Prediction weighting: observed data versus a balanced grid
+
+Angle slopes in the main text are average marginal effects computed over the administered trials. They therefore estimate the angle effect for the average trial in this study. A balanced grid instead estimates the effect for a hypothetical population with equal numbers of observations in each site × age × item-type cell.
+
+Cell sizes are substantially unbalanced, with the largest containing more than 20 times as many trials as the smallest. The sparsest cells all contain 3D items, with the two sparsest comprising 3D items administered to the youngest children. Observed-data averaging weights each cell in proportion to its trial count, whereas a balanced grid weights all cells equally. Thus, compared with observed-data averaging, a balanced grid gives the sparsest cell approximately eight times as much weight and the largest approximately one third as much. Equal weighting also shifts the age composition toward younger children more strongly for 3D than for 2D items. Because the multiplicative angle slope increases with age, this shift affects the 3D estimate more than the 2D estimate. @tbl-weight-compare reports the angle slopes under both weighting schemes.
+
+## Angle slopes under each weighting scheme
+
+The main text reports slopes averaged over the observed trials, a choice made after computing both sets of estimates. A balanced grid most strongly upweights cells containing 3D items administered to the youngest children, where the model's four-way interaction between angle, stimulus type, site, and age is least well identified. The sparsest cell contains 183 trials from 40 children. The balanced-grid 3D estimate therefore relies substantially on model-based predictions in cells with limited supporting data. Holding age at the sample mean rather than averaging over the observed age distribution accounts for approximately `r age_share_pct`% of the difference between schemes (2D = `r sl(fixed_item, "2d")`, 3D = `r sl(fixed_item, "3d")`; contrast = `r sprintf("%.3f", fixed_ctr$estimate)`, *p* `r fmt_p(fixed_ctr$p.value)`), and the remainder reflects equal weighting of the sparse cells.
+
+```{r}
+#| label: tbl-weight-compare
+#| tbl-cap: "Marginal angle slopes from the same fitted model, averaged over the observed trials and over a balanced grid of cells. Slopes are on the log response time scale, so a value of 0.14 corresponds to approximately 15% longer response times per 40° of rotation. The final column is the grid estimate minus the observed estimate."
+
+weight_compare |>
+  mutate(
+    predictor = recode(predictor, task = "Overall", item_group = "Item type",
+                       site_label = "Site", age_group = "Age group"),
+    value = value |>
+      str_replace_all(c("^mrot$" = "All trials", "^2d$" = "2D", "^3d$" = "3D")),
+    across(c(observed, grid), \(x) sprintf("%.3f", x)),
+    diff = sprintf("%+.3f", as.numeric(grid) - as.numeric(observed))
+  ) |>
+  select(predictor, value, observed, grid, diff) |>
+  kable_apa(
+    col.names = c("", "Level", "Observed trials", "Balanced grid", "Difference"),
+    booktabs = TRUE, linesep = "", align = c("l", "l", "r", "r", "r")
+  )
+```
+
+# Coverage of the sex subsample
+
+```{r}
+#| label: supp-sex-coverage
+
+sex_runs <- mrot_rt_trial |>
+  distinct(run_id, user_id, site_label, age_group) |>
+  mutate(has_sex = user_id %in% (sex_data_cleaned |> filter(!is.na(sex)) |> pull(user_id)))
+
+sex_coverage <- sex_runs |>
+  summarise(assessments = n(), with_sex = sum(has_sex), .by = site_label) |>
+  mutate(coverage = 100 * with_sex / assessments) |>
+  arrange(site_label)
+
+co_sites <- c("uniandes-co-bogota", "uniandes-co-rural")
+sex_cov_co_full <- 100 * mean(sex_runs$site_label %in% co_sites)
+sex_cov_co_sub  <- 100 * mean(sex_runs$site_label[sex_runs$has_sex] %in% co_sites)
+
+# same fitted model, averaged over all trials and over the subsample only, so
+# the comparison isolates composition from model specification
+sex_cov_sub_data <- mrot_lme_data |>
+  semi_join(sex_data_cleaned |> filter(!is.na(sex)), by = "user_id")
+
+sex_cov_slope <- \(nd) slopes(full_mod_supp, newdata = nd, re.form = NA,
+                              variables = "angle_sc", by = "task") |>
+  as_tibble() |> pull(estimate)
+sex_cov_slope_full <- sex_cov_slope(mrot_lme_data)
+sex_cov_slope_sub  <- sex_cov_slope(sex_cov_sub_data)
+```
+
+Sex was not recorded for every child, so the analyses in the third research question rest on a subset of the assessments used elsewhere. Coverage is uneven across sites, as @tbl-sex-coverage shows, and the subsample consequently over-represents the two Colombian sites, which supply `r sprintf("%.0f", sex_cov_co_sub)`% of its assessments against `r sprintf("%.0f", sex_cov_co_full)`% of the full sample. Age composition is almost unchanged.
+
+Because angular sensitivity differs across sites, that shift could in principle bias the angle slopes estimated on the subsample. Holding the fitted model fixed and averaging its marginal angle slope first over all trials and then over the subsample alone gives `r sprintf("%.3f", sex_cov_slope_full)` and `r sprintf("%.3f", sex_cov_slope_sub)` respectively, a difference well inside one standard error. The angle slope reported in the sex models differs slightly from the one in Table 4 of the main text for a different reason, namely that those models add sex to the interaction structure, not because of who is in the subsample.
+
+```{r}
+#| label: tbl-sex-coverage
+#| tbl-cap: "**Availability of sex data by site.** Assessments are those entering the angular sensitivity analysis; the final column is the percentage of them for which sex was recorded."
+
+sex_coverage |>
+  mutate(coverage = sprintf("%.1f%%", coverage)) |>
+  kable_apa(
+    col.names = c("Site", "Assessments", "With sex recorded", "Coverage"),
+    booktabs = TRUE, linesep = "", align = c("l", "r", "r", "r")
+  )
+```
+
+```{r}
+#| label: supp-sex-ability-model
+
+# ability by sex (one score per run), used by the age-band and site tables below
+mrot_df_sex_supp <- mrot_df |>
+  inner_join(sex_data_cleaned, by = "user_id") |>
+  filter(!is.na(sex), !is.na(metric_value), !is.na(age)) |>
+  mutate(sex = factor(sex), site_label = factor(site_label)) |>
+  rename(ability = metric_value)
+contrasts(mrot_df_sex_supp$sex) <- contr.sum(levels(mrot_df_sex_supp$sex))
+contrasts(mrot_df_sex_supp$site_label) <- contr.sum(levels(mrot_df_sex_supp$site_label))
+
+ability_mod_supp <- lmer(ability ~ age * sex * site_label + (1 | user_id),
+                         data = mrot_df_sex_supp)
+```
 
 # Item response theory models
-
 
 ## Item information curves
 
@@ -193,6 +656,8 @@ site_pairs <- expand_grid(s1 = 1:4, s2 = 1:4) |>
 #| fig-cap: "**Item difficulty parameters across sites (configural model).** Points represent individual items; close alignment along the diagonal indicates that item difficulty parameters are consistent across sites."
 #| fig-width: 12
 #| fig-height: 8
+#| out-width: "80%"
+#| fig-align: "center"
 
 pair_plots_d <- map2(site_pairs$s1, site_pairs$s2,
                      partial(coef_scatter, param = "difficulty"))
@@ -204,13 +669,36 @@ wrap_plots(pair_plots_d)
 #| fig-cap: "**Item discrimination parameters across sites (configural model).** Points represent individual items; close alignment along the diagonal indicates that item discrimination parameters are consistent across sites. Alignment is closer for the 2D items than the 3D items, whose discriminations are estimated from three rotations only and vary more across sites."
 #| fig-width: 12
 #| fig-height: 8
+#| out-width: "80%"
+#| fig-align: "center"
 
 pair_plots_a <- map2(site_pairs$s1, site_pairs$s2,
                      partial(coef_scatter, param = "discrimination"))
 wrap_plots(pair_plots_a)
 ```
 
-\clearpage
+## Marginal reliability and the latent scale
+
+Reliability is the share of the variation between children that is systematic rather than measurement error. Both model types measure the same children on the same items, yet `mirt::marginal_rxx` returns `r rxx_rng[["2pl"]]$default` for the 2PL model and `r rxx_rng[["rasch"]]$default` for the Rasch model. This gap arises because the Rasch model fixes every discrimination at 1, so its latent variance rises to around 6 to absorb the spread of performance that the 2PL model captures with discriminations averaging `r sprintf("%.1f", a_mean_2pl)` and latent variances of `r sprintf("%.2f", var_rng_2pl[1])` to `r sprintf("%.2f", var_rng_2pl[2])`. With conditional error variance $1/I(\theta)$ and latent variance $v$, marginal reliability is $vI(\theta) / (vI(\theta) + 1)$, but `marginal_rxx` integrates $I(\theta) / (I(\theta) + v)$, which coincides with it only when $v = 1$. Supplying `mean` and `sd` to `marginal_rxx` does not correct this, because these arguments change only the distribution over which it integrates. @tbl-rxx reports both computations with the fitted latent variance, together with empirical reliabilities from the EAP scores, which make no distributional assumption. The default and corrected values agree to three decimal places for exactly the groups whose variance is 1. On the corrected and empirical figures, the two model types are comparable and the four sites are close together. Under `marginal_rxx` the sites appear to range from `r rxx_default_ends$lo` at `r rxx_default_ends$lo_site` to `r rxx_default_ends$hi` at `r rxx_default_ends$hi_site`, but this ordering only reflects their latent variances, which are measured relative to the reference group.
+
+\needspace{14\baselineskip}
+
+```{r}
+#| label: tbl-rxx
+#| tbl-cap: "**Marginal reliability by site and model type.** `marginal_rxx` is the value returned by that function's default. Fitted evaluates the same quantity against each group's estimated latent distribution. Empirical is computed from the EAP scores. Values are from the scalar models fitted to all 81 trials."
+
+site_rxx |>
+  mutate(itemtype = itemtype |> fct_recode("Rasch" = "rasch", "2PL" = "2pl")) |>
+  arrange(itemtype, site_label) |>
+  mutate(across(c(var_theta), \(x) sprintf("%.2f", x)),
+         # APA: reliabilities cannot exceed 1, so no leading zero; var(theta) keeps it
+         across(c(rxx, rxx_fitted, rxx_empirical), \(x) sub("^0\\.", ".", sprintf("%.3f", x)))) |>
+  select(itemtype, site_label, var_theta, rxx, rxx_fitted, rxx_empirical) |>
+  kable_apa(
+    col.names = c("Model", "Site", "var(theta)", "marginal_rxx", "Fitted", "Empirical"),
+    booktabs = TRUE, linesep = "", align = c("l", "l", "r", "r", "r", "r")
+  )
+```
 
 ## Sensitivity of the invariance comparison to the slope prior
 
@@ -220,33 +708,29 @@ priors applied across all LEVANTE tasks. Because the slope prior shrinks item
 discriminations toward equality, it contributes to the comparison among
 invariance models, and the strength of that contribution is a choice rather than
 a property of the data. @tbl-prior-sensitivity refits the same five models across
-a range of slope priors, from the published $N(1, 0.3)$ through to no prior at
+a range of slope priors, from the LEVANTE $N(1, 0.3)$ through to no prior at
 all.
 
-Two patterns are worth drawing out. The configural model, in which every item
+The configural model, in which every item
 parameter is free to vary by site, is rejected under every specification, by
 between `r configural_dbic$lo` and `r configural_dbic$hi` BIC points. The choice between the metric and scalar models
-is far less stable. Scalar is preferred only under the published prior, and
+is less stable. Scalar is preferred only under the LEVANTE prior, and
 metric under every looser prior and with no prior, by `r metric_gap$lo` to
-`r metric_gap$hi` BIC points. We therefore treat the evidence
-for discriminations being shared across sites as strong. The evidence for the
-additional scalar constraint on difficulties is weak, since it rests on the
-published prior alone.
+`r metric_gap$hi` BIC points. The evidence that discriminations are shared across sites is therefore strong, whereas the
+additional scalar constraint on difficulties depends on the choice of prior.
 
-The sweep also shows why some prior is needed. As the prior weakens, the largest
-estimated discrimination in the configural model rises from 2.79 to 12.38,
+Refitting across priors also shows why some prior is needed. As the prior weakens, the largest
+estimated discrimination in the configural model rises from `r sprintf("%.2f", first(configural_amax))` to `r sprintf("%.2f", last(configural_amax))`,
 reflecting item-by-site cells with too few responses to identify a slope. The
-Rasch models are unaffected throughout, since they fix every discrimination at 1
-and the slope prior is therefore inert.
-
-\clearpage
+Rasch models are unaffected by the slope prior, since they fix every discrimination at 1.
+Their BICs change slightly only in the final block, where the difficulty prior is also removed.
 
 ```{r}
 #| label: tbl-prior-sensitivity
-#| tbl-cap: "**Invariance model comparison across slope priors.** Each block refits the five multigroup models under a different prior on item discriminations, holding the difficulty prior at N(0, 3). ΔBIC is measured from the best-fitting model within each block, shown in bold. 'Max a' is the largest estimated discrimination in that model, included because weak priors leave some item-by-site slopes poorly identified. The first block reproduces Table 3 of the main text."
+#| tbl-cap: "**Invariance model comparison across slope priors.** Each block refits the five multigroup models under a different prior on item discriminations, holding the difficulty prior at N(0, 3), except in the final block, which removes both priors. ΔBIC is measured from the best-fitting model within each block, shown in bold. 'Max a' is the largest estimated discrimination in that model, included because weak priors leave some item-by-site slopes poorly identified. The first block reproduces Table 3 of the main text."
 
-prior_sens <- read_rds(here("models/mrot_prior_sensitivity.rds"))
-
+# prior_sens comes from _00_data_prep.qmd, with the N(1, 0.3) block taken from the
+# Table 3 fits
 prior_rows <- prior_sens |>
   mutate(
     prior = if_else(is.na(prior_sd), "none", paste0("N(1, ", prior_sd, ")")),
@@ -265,7 +749,7 @@ prior_rows <- prior_sens |>
 # the best-fitting model within each prior block, bolded via row_spec below
 best_rows <- which(prior_sens$d_BIC == 0)
 
-prior_tbl <- knitr::kable(
+prior_tbl <- kable_apa(
   prior_rows,
   col.names = c("Slope prior", "Model", "Parameters", "BIC", "ΔBIC", "Max a"),
   booktabs = TRUE, linesep = "", align = c("l", "l", "r", "r", "r", "r")
@@ -300,507 +784,87 @@ prior_tbl
 <!-- #| dependson: co-item-difficulty-comparison -->
 <!-- #| fig-width: 7 -->
 <!-- #| fig-height: 5 -->
-<!-- #| fig-cap: "**Item difficulty parameters across uniandes-co sub-samples.** Freely estimated item difficulties under configural invariance for the uniandes-co-bogota sample (red) and uniandes-co-rural sample (blue) separated and both samples pooled (grey). Item difficulties are largely consistent across sub-samples, with the exception of one estimate for the 3D shape (120°) item in the uniandes-co-bogota sample." -->
+<!-- #| fig-cap: "**Item difficulty parameters across uniandes-co sub-samples.** Freely estimated item difficulties under configural invariance for the uniandes-co-bogota sample (red) and uniandes-co-rural sample (blue) separated and both samples pooled (gray). Item difficulties are largely consistent across sub-samples, with the exception of one estimate for the 3D shape (120°) item in the uniandes-co-bogota sample." -->
 
 <!-- p_co_items_d -->
 <!-- ``` -->
 
-\clearpage
-
-
-# Angular sensitivity
-
-
-## Sample sizes per cell
+# 3D versus 2D angle slopes
 
 ```{r}
-#| label: tbl-rt-angle-sample-sizes
-#| tbl-cap: "Sample sizes at each cell (site by age group by item type and stimulus)."
+#| label: tbl-slope-contrast-checks
+#| tbl-cap: "**3D vs. 2D angle slopes at shared angles.** Slopes are in log response time per 40° of rotation."
 
-n_table <- supp_rt_cells |>
-  select(site_label, age_group, item_group, stimulus, angle, n) |>
-  mutate(item_group = str_to_upper(item_group)) |>
-  # sort by angle before pivoting: pivot_wider orders new columns by first
-  # appearance, which is not numeric order, so the angle headers would otherwise
-  # be assigned to the wrong columns
-  arrange(angle) |>
-  pivot_wider(names_from = angle, values_from = n) |>
-  arrange(site_label, age_group, item_group, stimulus)
-
-# 3D items were not administered at 160 degrees, so those cells are empty
-options(knitr.kable.NA = "--")
-knitr::kable(
-  n_table,
-  col.names = c("Site", "Age group", "Item type", "Stimulus", "20°", "40°", "80°", "120°", "160°"),
-  booktabs = TRUE, linesep = "", align = c("l", "l", "l", "l", rep("r", 5))
-)
+source(here("helper", "slope_contrast_checks.R"))
+slope_contrast_checks(mrot_lme_data, deg = deg) |>
+  mutate(check = recode_values(check,
+           "main" ~ "Main model",
+           "image" ~ "+ image random intercept",
+           "cat" ~ "Adaptive assessments only"),
+         across(c(runs, trials), \(x) format(x, big.mark = ",")),
+         across(c(slope_2d, slope_3d), \(x) sprintf("%.2f", x)),
+         estimate = sprintf("%.3f", estimate),
+         std.error = sprintf("%.3f", std.error),
+         p.value = map_chr(p.value, fmt_p) |> str_remove("^= ")) |>
+  select(check, runs, trials, slope_2d, slope_3d, estimate, std.error, p.value) |>
+  kable_apa(col.names = c("Model", "Assessments", "Trials", "2D slope", "3D slope",
+                             "Δ (3D − 2D)", "SE", "p"),
+               booktabs = TRUE, linesep = "", align = c("l", rep("r", 7)))
 ```
 
-\clearpage
-## Prediction weighting: observed data versus a balanced grid
-
-Angle slopes in the main text are average marginal effects computed over the administered trials. They therefore estimate the angle effect for the average trial in this study. A balanced grid instead estimates the effect for a hypothetical population with equal numbers of observations in each site × age × item-type cell.
-
-Cell sizes are substantially unbalanced (Table S3): the largest contains more than 20 times as many trials as the smallest. The sparsest cells all contain 3D items, with the two sparsest comprising 3D items administered to the youngest children. Observed-data averaging weights each cell in proportion to its trial count, whereas a balanced grid weights all cells equally. Thus, compared with observed-data averaging, a balanced grid gives the sparsest cell approximately eight times as much weight and the largest approximately one third as much. Equal weighting also shifts the age composition toward younger children more strongly for 3D than for 2D items. Because the multiplicative angle slope increases with age, this shift affects the 3D estimate more than the 2D estimate. Table S4 reports the angle slopes under both weighting schemes.
+# Sex difference in ability by age band
 
 ```{r}
-#| label: tbl-cell-weights
-#| tbl-cap: "Trials and children per cell, with the weight each cell receives under observed-data averaging and under a balanced grid. Inflation is the ratio of the balanced-grid weight to the observed weight: values above 1 indicate cells whose influence a balanced grid increases, values below 1 cells whose influence it reduces."
+#| label: tbl-sex-age-bound
+#| tbl-cap: "**Sex difference in ability by age band.** Differences (male − female) in units of $\\theta$ and in residual standard deviations after age × site, with 95% confidence intervals. The last column also corrects for the reliability of the EAP scores."
 
-cell_weights <- mrot_lme_data |>
-  summarise(trials = n(), children = n_distinct(user_id),
-            .by = c(site_label, age_group, item_group)) |>
-  mutate(obs_wt = 100 * trials / sum(trials),
-         grid_wt = 100 / n(),
-         inflation = grid_wt / obs_wt) |>
-  arrange(site_label, age_group, item_group) |>
-  mutate(item_group = str_to_upper(item_group),
-         across(c(obs_wt, grid_wt), \(x) sprintf("%.2f", x)),
-         inflation = sprintf("%.2f", inflation))
-
-cell_tbl <- knitr::kable(
-  cell_weights,
-  col.names = c("Site", "Age group", "Item type", "Trials", "Children",
-                "Observed wt. (%)", "Grid wt. (%)", "Inflation"),
-  booktabs = TRUE, linesep = "", align = c("l", "l", "l", rep("r", 5))
-)
-
-# Shrink only for LaTeX: kable_styling emits HTML, which Quarto rejects when
-# rendering to docx. Without it the wide site labels wrap in the PDF.
-if (knitr::is_latex_output()) {
-  cell_tbl <- kableExtra::kable_styling(cell_tbl, latex_options = "HOLD_position",
-                                        font_size = 9)
-}
-cell_tbl
+source(here("helper", "sex_bounds.R"))
+sex_rel_supp <- mean(site_rxx$rxx_empirical[site_rxx$itemtype == "2pl"])
+sex_bounds_supp <- sex_ability_bounds(ability_mod_supp,
+                                      mrot_df_sex_supp |> mutate(task = "mrot"),
+                                      sex_rel_supp)
+# fmt_est drops the sign from estimates that round to zero ("-0.00")
+fmt_ci <- \(e, l, h) glue("{fmt_signed(e)} [{fmt_est(l)}, {fmt_est(h)}]")
+bind_rows(sex_bounds_supp$by_age |> mutate(group = as.character(group)),
+          sex_bounds_supp$overall |> mutate(group = "All ages")) |>
+  transmute(group,
+            theta = fmt_ci(est, lo, hi),
+            resid = fmt_ci(est_sd, lo_sd, hi_sd),
+            latent = fmt_ci(est_latent, lo_latent, hi_latent)) |>
+  kable_apa(
+    format = if (knitr::is_latex_output()) "latex" else "pipe",
+    col.names = c("Age band", "$\\theta$", "Residual SD", "Residual SD, reliability-corrected"),
+    booktabs = TRUE, linesep = "", escape = FALSE, align = c("l", "r", "r", "r"))
 ```
 
-\clearpage
-## Angle slopes under each weighting scheme
+# Sex difference in ability by site
 
 ```{r}
-#| label: supp-weight-models
-#| cache: true
+#| label: tbl-sex-by-site
+#| tbl-cap: "**Sex differences in mental rotation ability within each site.** Estimates are male minus female, expressed in standard deviations of ability after removing differences between sites and ages, with 95% confidence intervals. Negative values favor girls."
 
-# Refit the main-text angle model here: marginal effects over a balanced grid
-# require the fitted model object, which the summaries above do not carry.
-full_mod_supp <- lmer(log_rt ~ angle_sc * stimulus * site_label * age_sc +
-                        trial_number * stimulus +
-                        adaptive * stimulus +
-                        (1 + angle_sc | user_id),
-                      data = mrot_lme_data, REML = FALSE,
-                      control = lmerControl(optimizer = "bobyqa"))
-
-# Balanced grid, built as in _02_angle_sensitivity.qmd
-stim_map_supp <- mrot_lme_data |> distinct(angle, angle_sc, item_group, stimulus)
-angle_levels_supp <- mrot_lme_data |> distinct(angle) |> arrange(angle)
-age_seq_supp <- seq(min(mrot_lme_data$age_sc), max(mrot_lme_data$age_sc), length.out = 100)
-
-pred_grid_supp <- datagrid(angle_sc = unique, stimulus = unique, site_label = unique,
-                           age_sc = age_seq_supp, trial_number = mean, adaptive = unique,
-                           newdata = mrot_lme_data) |>
-  select(rowid, angle_sc, stimulus, site_label, age_sc, adaptive, trial_number) |>
-  mutate(age = age_sc * sd(mrot_lme_data$age) + mean(mrot_lme_data$age),
-         age = map_dbl(age, \(a) max(a, min(mrot_lme_data$age))),
-         age_group = cut(age, breaks = age_breaks, labels = age_band_labels,
-                         include.lowest = FALSE, right = FALSE),
-         task = "mrot") |>
-  inner_join(stim_map_supp, by = c("angle_sc", "stimulus")) |>
-  left_join(mrot_lme_data |> distinct(angle, angle_sc), by = c("angle", "angle_sc"))
-
-slopes_by <- function(newdata, pred) {
-  slopes(full_mod_supp, newdata = newdata, re.form = NA,
-         variables = "angle_sc", by = pred) |>
-    as_tibble() |> rename(value = !!pred) |>
-    transmute(predictor = pred, value = as.character(value), estimate)
-}
-
-weight_compare <- map(c("task", "item_group", "site_label", "age_group"), \(pred) {
-  left_join(slopes_by(mrot_lme_data, pred) |> rename(observed = estimate),
-            slopes_by(pred_grid_supp, pred) |> rename(grid = estimate),
-            by = c("predictor", "value"))
-}) |> list_rbind() |> filter(!is.na(value), value != "NA")
-
-# Quantities quoted in the text, so they track the fitted model.
-at_mean_age <- mrot_lme_data |> mutate(age_sc = 0)
-
-item_slopes <- \(nd) slopes(full_mod_supp, newdata = nd, re.form = NA,
-                           variables = "angle_sc", by = "item_group") |> as_tibble()
-item_contrast <- \(nd) slopes(full_mod_supp, newdata = nd, re.form = NA,
-                             variables = "angle_sc", by = "item_group",
-                             hypothesis = "b2 - b1 = 0") |> as_tibble()
-
-obs_item   <- item_slopes(mrot_lme_data)
-grid_item  <- item_slopes(pred_grid_supp)
-fixed_item <- item_slopes(at_mean_age)
-
-sl  <- \(tbl, g) sprintf("%.3f", tbl$estimate[tbl$item_group == g])
-age_share_pct <- round(100 * abs(item_contrast(at_mean_age)$estimate) /
-                         abs(item_contrast(pred_grid_supp)$estimate))
-fixed_ctr <- item_contrast(at_mean_age)
-
-youngest <- levels(mrot_lme_data$age_group)[1]
-young_row <- weight_compare |> filter(predictor == "age_group", value == youngest)
-stopifnot(nrow(young_row) == 1)
-```
-
-The main text reports slopes averaged over the observed trials, a choice made after computing both sets of estimates. A balanced grid most strongly upweights cells containing 3D items administered to the youngest children, where the model's four-way interaction between angle, stimulus type, site, and age is least well identified; the sparsest cell contains 183 trials from 40 children. The balanced-grid 3D estimate therefore relies substantially on model-based predictions in cells with limited supporting data. Holding age at the sample mean rather than averaging over the observed age distribution accounts for approximately `r age_share_pct`% of the difference between schemes (2D = `r sl(fixed_item, "2d")`, 3D = `r sl(fixed_item, "3d")`; contrast = `r sprintf("%.3f", fixed_ctr$estimate)`, *p* `r fmt_p(fixed_ctr$p.value)`); the remainder reflects equal weighting of the sparse cells.
-
-
-
-```{r}
-#| label: tbl-weight-compare
-#| tbl-cap: "Marginal angle slopes from the same fitted model, averaged over the observed trials and over a balanced grid of cells. Slopes are on the log response time scale, so a value of 0.14 corresponds to approximately 15% longer response times per 40° of rotation. The final column is the grid estimate minus the observed estimate."
-
-weight_compare |>
-  mutate(
-    predictor = recode(predictor, task = "Overall", item_group = "Item type",
-                       site_label = "Site", age_group = "Age group"),
-    value = value |>
-      str_replace_all(c("^mrot$" = "All trials", "^2d$" = "2D", "^3d$" = "3D")),
-    across(c(observed, grid), \(x) sprintf("%.3f", x)),
-    diff = sprintf("%+.3f", as.numeric(grid) - as.numeric(observed))
-  ) |>
-  select(predictor, value, observed, grid, diff) |>
-  knitr::kable(
-    col.names = c("", "Level", "Observed trials", "Balanced grid", "Difference"),
-    booktabs = TRUE, linesep = "", align = c("l", "l", "r", "r", "r")
+# as ability_sex_by_site in _03_sex_diffs.qmd, from the same model refitted above
+sd_ability_resid_supp <- sd(resid(lm(ability ~ age * site_label, data = mrot_df_sex_supp)))
+comparisons(ability_mod_supp, newdata = mrot_df_sex_supp, re.form = NA,
+            variables = "sex", by = "site_label") |>
+  as_tibble() |>
+  mutate(across(c(estimate, conf.low, conf.high), \(x) x / sd_ability_resid_supp),
+         ci = sprintf("[%.2f, %.2f]", conf.low, conf.high),
+         estimate = fmt_signed(estimate),
+         p.value = map_chr(p.value, fmt_p) |> str_remove("^= ")) |>
+  select(site_label, estimate, ci, p.value) |>
+  kable_apa(
+    col.names = c("Site", "Estimate (SD)", "95% CI", "p-value"),
+    booktabs = TRUE, linesep = "", align = c("l", "r", "r", "r")
   )
 ```
 
-\clearpage
-## Response time scale: multiplicative versus additive
-
-Response times are modelled on a log scale throughout, so the angle slopes reported in the main text describe a multiplicative cost — a constant percentage increase per 40° of rotation. The classic chronometric result [@shepard1971mental] is instead additive: a constant increment in milliseconds per degree, implying a constant rate of rotation. This section reports the angle effect under both specifications and the basis for modelling on the log scale.
-
-@tbl-scale-compare gives the angle slope from the model reported in the main text and from the same specification fitted to untransformed response times. The two agree on direction and, with one exception, on ordering: response time rises with angle overall, within each stimulus type and at every site, and the age gradient is monotonic under both. The exception is that uniandes-co-rural and western-ca exchange rank. The two stimulus types illustrate what the choice of scale does: their multiplicative costs are almost identical, whereas their additive costs differ by a factor of two. This is a single fact expressed two ways, since an equal multiplicative cost applied to a baseline that is 2.28 times higher yields twice the absolute cost. The additive estimates are also directly comparable with the chronometric literature, which reports rotation rate in milliseconds per degree.
-
-```{r}
-#| label: supp-scale-models
-#| cache: true
-
-# The same specification fitted to untransformed RT, for comparison.
-m_raw_supp <- lmer(rt_s ~ angle_sc * stimulus * site_label * age_sc +
-                     trial_number * stimulus + adaptive * stimulus +
-                     (1 + angle_sc | user_id),
-                   data = mrot_lme_data, REML = FALSE,
-                   control = lmerControl(optimizer = "bobyqa"))
-
-scale_rows <- function(mod, pred, scale) {
-  slopes(mod, newdata = mrot_lme_data, re.form = NA,
-         variables = "angle_sc", by = pred) |>
-    as_tibble() |> rename(value = !!pred) |>
-    transmute(predictor = pred, value = as.character(value), scale, estimate)
-}
-preds <- c("task", "item_group", "site_label", "age_group")
-scale_compare <- bind_rows(
-  map(preds, \(p) scale_rows(full_mod_supp, p, "log")) |> list_rbind(),
-  map(preds, \(p) scale_rows(m_raw_supp,    p, "raw")) |> list_rbind()
-) |>
-  mutate(shown = if_else(scale == "log",
-                         sprintf("%.1f%%", 100 * (exp(estimate) - 1)),
-                         sprintf("%.1f", 1000 * estimate / 40))) |>
-  select(-estimate) |>
-  pivot_wider(names_from = scale, values_from = shown)
-
-# Rotation rate in the units of the original chronometric work. angle_sc is
-# scaled so one unit is 40 degrees and rt_s is in seconds, so the additive
-# slope is seconds per 40 degrees and 40 / slope is degrees per second.
-raw_est <- map(preds, \(p) scale_rows(m_raw_supp, p, "raw")) |> list_rbind()
-scale_rates <- raw_est |> transmute(predictor, value, rate = 40 / estimate)
-rate_of <- \(v) sprintf("%.0f", scale_rates$rate[scale_rates$value == v])
-
-# Box-Cox needs an lm, so lambda is estimated from a fixed-effects simplification.
-bc <- MASS::boxcox(lm(rt_s ~ angle_sc * stimulus + site_label + age_sc,
-                      data = mrot_lme_data),
-                   lambda = seq(-0.4, 0.6, 0.01), plotit = FALSE)
-bc_lambda <- bc$x[which.max(bc$y)]
-bc_ci <- range(bc$x[bc$y > max(bc$y) - qchisq(.95, 1) / 2])
-
-# Likelihoods on different response scales are not comparable without the
-# Jacobian: f_Y(y) = f_Z(log y) / y, so subtract sum(log y) to express the
-# log-scale fit on the seconds scale.
-aic_log_on_raw <- -2 * (as.numeric(logLik(full_mod_supp)) - sum(mrot_lme_data$log_rt)) +
-  2 * attr(logLik(full_mod_supp), "df")
-aic_gap <- round(AIC(m_raw_supp) - aic_log_on_raw)
-```
-
-```{r}
-#| label: tbl-scale-compare
-#| tbl-cap: "Angle slope under the two response-time scales, from the same model specification. The log column gives the multiplicative cost (percentage increase in response time per 40° of rotation); the additive column gives the equivalent rate in milliseconds per degree, the unit used in the chronometric literature. Both are average marginal effects over the observed trials."
-
-scale_compare |>
-  left_join(scale_rates |> mutate(rate = sprintf("%.0f", rate)),
-            by = c("predictor", "value")) |>
-  mutate(predictor = recode(predictor, task = "Overall", item_group = "Item type",
-                            site_label = "Site", age_group = "Age group"),
-         value = value |>
-           str_replace_all(c("^mrot$" = "All trials", "^2d$" = "2D", "^3d$" = "3D"))) |>
-  knitr::kable(col.names = c("", "Level", "Log scale (% per 40°)",
-                             "Additive scale (ms/degree)", "Rate (°/sec)"),
-               booktabs = TRUE, linesep = "", align = c("l", "l", "r", "r", "r"))
-```
-
-Expressed in the units of the original chronometric work, these estimates correspond to a rotation rate of `r rate_of("mrot")`° per second overall, `r rate_of("2d")`° per second for the 2D stimuli and `r rate_of("3d")`° per second for the 3D stimuli. @shepard1971mental reported that their adult participants rotated three-dimensional block figures at roughly 60° per second. The rate we obtain for the 3D items, from children aged 5 to 13, is approximately half the adult figure, which is what the prolonged development of this skill would lead one to expect, while the rate for the simpler 2D animal figures is closer to it. These comparisons are approximate, since the stimuli, the response format and the populations all differ from the original study, and our 3D items were administered only between 40° and 120°.
-
-Two formal comparisons support modelling on the log scale. A Box-Cox analysis, which estimates the power transformation best satisfying the model's distributional assumptions, returns $\lambda$ = `r sprintf("%.2f", bc_lambda)` (95% CI [`r sprintf("%.2f", bc_ci[1])`, `r sprintf("%.2f", bc_ci[2])`]); $\lambda$ = 0 corresponds to the log transform and $\lambda$ = 1 to no transformation, so the interval excludes the untransformed scale. Comparing the two fits by AIC requires a Jacobian correction, since likelihoods computed on different response scales are not otherwise comparable; with that correction the log-scale model is favoured by `r format(aic_gap, big.mark = ",")` AIC units.
-
-These comparisons concern the adequacy of the statistical model rather than the psychological mechanism. They indicate that the log scale is the appropriate one on which to fit and to draw inferences from these data, not that mental rotation proceeds multiplicatively. The two specifications agree on the finding the main text reports, namely that response time increases monotonically with angular disparity; the strictly linear chronometric function is not adjudicated here. Two caveats apply: $\lambda$ was estimated from a fixed-effects simplification of the model, as the Box-Cox routine does not accommodate random effects, and a generalised linear mixed model with a log link would be an alternative to transformation that is not pursued here.
-
-\clearpage
-## Raw RT by age and site
-
-```{r}
-#| label: fig-rt-angle_raw
-#| fig-cap: "Response time by angle within age groups, with raw per-run medians and 95% confidence intervals."
-#| fig-width: 8
-#| fig-height: 8
-#| fig-align: "center"
-
-# Add raw data underneath
-p_mrot_rt_angle_age_2 <- ggplot() +
-  # raw per-run medians
-  geom_point(
-    data = supp_rt_runs,
-    aes(x = angle, y = rt_med,
-        colour = stimulus),
-    size = 0.4,
-    alpha = 0.25,
-    position = position_jitter(width = 3, height = 0)
-  ) +
-  # summary CI + lines
-  geom_errorbar(
-    data = supp_rt_cells,
-    aes(x = angle, y = y, ymin = lwr, ymax = upr,
-        colour = stimulus, linetype = item_group,
-        group = interaction(item_group, stimulus)),
-    width = 2,
-    linewidth = 0.35,
-    alpha = 0.6
-  ) +
-  geom_point(
-    data = supp_rt_cells,
-    aes(x = angle, y = y,
-        colour = stimulus,
-        group = interaction(item_group, stimulus)),
-    size = 1
-  ) +
-  geom_line(
-    data = supp_rt_cells,
-    aes(x = angle, y = y,
-        colour = stimulus, linetype = item_group,
-        group = interaction(item_group, stimulus)),
-    alpha = 0.85
-  ) +
-  facet_grid(site_label ~ age_group) +
-  .scale_colour_stimulus() +
-  labs(
-    x = "Rotation angle (°)",
-    y = "Response time (log seconds)",
-    colour = "Stimulus",
-    linetype = "Item type"
-  ) + scale_x_continuous(breaks = c(0, 40, 80, 120, 160, 200, 240, 280, 320, 360)) +
-  theme(legend.position = "bottom")
-
-p_mrot_rt_angle_age_2
-```
-
-\clearpage
-
-## Full 0--360° rotation functions
-
-```{r}
-#| label: supp-full-angle-data
-
-# Cell means across the full 0-360 range, used by both the figure and the
-# mirror-pair table below, and by the counts quoted in this section.
-full_angle_cell <- mrot_rt_trial |>
-  filter(correct == 1, trial_number != 1, is.finite(log_rt), !is.na(angle_full)) |>
-  summarise(m = mean(log_rt), .by = c(user_id, stimulus, angle_full)) |>
-  summarise(n_child = n(), mean_log = mean(m), se = sd(m) / sqrt(n()),
-            .by = c(stimulus, angle_full)) |>
-  mutate(rt = exp(mean_log), lo = exp(mean_log - 1.96 * se), hi = exp(mean_log + 1.96 * se))
-
-# Each rotation below 180 paired with the rotation above it that shortest-path
-# recoding maps to the same disparity. 3D items were only ever administered
-# above 180, so they have no mirror and are dropped.
-mirror_pairs <- full_angle_cell |>
-  filter(stimulus != "shape") |>
-  mutate(disparity = pmin(angle_full, 360 - angle_full),
-         side = if_else(angle_full <= 180, "below", "above")) |>
-  select(stimulus, angle_full, disparity, side, rt, lo, hi) |>
-  pivot_wider(id_cols = c(stimulus, disparity), names_from = side,
-              values_from = c(angle_full, rt, lo, hi)) |>
-  filter(!is.na(rt_below), !is.na(rt_above)) |>
-  mutate(pct = 100 * (rt_above / rt_below - 1),
-         reliable = lo_above > hi_below | lo_below > hi_above,
-         stimulus = recode(stimulus, duck = "2D (duck)", rabbit = "2D (rabbit)")) |>
-  arrange(stimulus, disparity)
-
-# counts and magnitudes quoted in the text, so they track the data
-mp_n <- nrow(mirror_pairs)
-mp_reliable <- sum(mirror_pairs$reliable)
-# a pair is "consistent" when both stimuli deviate in the same direction
-mp_dir <- mirror_pairs |>
-  summarise(consistent = n_distinct(sign(pct)) == 1,
-            both_reliable = all(reliable),
-            mean_pct = mean(abs(pct)), .by = disparity)
-mp_at <- \(d) mp_dir |> filter(disparity == d)
-```
-
-The primary analyses model angular disparity as the shortest path to upright, capped at 180°, on the assumption that children rotate via the shorter available route. A 320° rotation is therefore treated as a 40° disparity. Figure S6 tests that assumption directly by plotting response time across the full 0--360° range.
-
-For the 2D stimuli, which were presented in both rotational directions, response times rise to a peak and then fall away again, returning to approximately their 40° level by 320°. This inverted-U is the pattern expected if performance depends on angular disparity rather than on absolute rotation, and the data show it unambiguously. Note that 180° was not among the administered rotations, so the observed peak falls at 200°, the nearest sampled angle above the midpoint.
-
-The recoding is a good approximation rather than an exact description, however. @tbl-mirror-pairs compares each pair of rotations that maps to the same disparity, which should be equivalent if the recoding holds exactly. `r mp_reliable` of the `r mp_n` pairs differ by more than their confidence intervals allow.
-
-Direction matters more than count here. The 80°/280° pair is reliably different for both stimuli but in opposite directions, which points to item-specific variation rather than a failure of the recoding. The one deviation that is both reliable and consistent across stimuli is 160° against 200°, where responses above 180° are slower by around `r round(mp_at(160)$mean_pct)`%. The 40°/320° pair leans the same way for both stimuli as well, with responses above 180° faster by around `r round(mp_at(40)$mean_pct)`%, though reliably so for only one of them. Taken together these suggest that the function is not quite symmetric about 180° and peaks somewhat above it, which no recoding capped at 180° can represent. A further minor departure is visible within the ascending limb, where rabbit items at 80° are slower than at 120°, although those intervals overlap.
-
-The 3D stimuli cannot provide the same test. The available Shepard and Metzler [-@shepard1971mental] figures were supplied at only three rotations, all greater than 180°, so 3D items appear only at 240°, 280° and 320° -- the descending limb of the function. The check is therefore restricted to the 2D stimuli.
-
-```{r}
-#| label: fig-full-angle
-#| fig-cap: "Response time by full rotation angle, before shortest-path recoding. Points are geometric means of participant-level mean log response times; ribbons are 95% confidence intervals. Correct responses only, excluding each run's first trial; adaptive and fixed-form runs are pooled. The y-axis is log-scaled, so a constant multiplicative difference appears as a constant vertical distance. 2D stimuli were presented in both rotational directions and show the expected inverted-U about 180°; the available 3D stimuli were supplied only at rotations greater than 180°, so only the descending limb is observed for them."
-#| fig-width: 7
-#| fig-height: 4.5
-
-stim_labs <- c(duck = "2D (duck)", rabbit = "2D (rabbit)", shape = "3D")
-
-ggplot(full_angle_cell, aes(angle_full, rt, colour = stimulus,
-                            shape = stimulus, linetype = stimulus)) +
-  annotate("segment", x = 180, xend = 180, y = 1.9, yend = 9, colour = "grey75",
-           linewidth = .35, linetype = "22") +
-  annotate("text", x = 180, y = 9.6, label = "180\u00b0", size = 3, colour = "grey40") +
-  geom_ribbon(aes(ymin = lo, ymax = hi, fill = stimulus), alpha = .14, colour = NA) +
-  geom_line(linewidth = .65) +
-  geom_point(size = 2.1, fill = "white", stroke = .85) +
-  scale_y_log10(breaks = c(2, 3, 4, 6, 8), labels = \(x) paste0(x, "s"),
-                limits = c(1.85, 10)) +
-  scale_x_continuous(breaks = sort(unique(full_angle_cell$angle_full)),
-                     labels = \(x) paste0(x, "\u00b0")) +
-  .scale_colour_stimulus(labels = stim_labs) +
-  scale_fill_manual(values = stimulus_pal, labels = stim_labs) +
-  scale_shape_manual(values = c(21, 22, 24), labels = stim_labs) +
-  scale_linetype_manual(values = c("solid", "solid", "22"), labels = stim_labs) +
-  labs(x = "Full rotation angle", y = "Response time (log scale)",
-       colour = NULL, fill = NULL, shape = NULL, linetype = NULL) +
-  theme_minimal(base_size = 11) +
-  theme(legend.position = "bottom", panel.grid.minor = element_blank(),
-        panel.grid.major.x = element_blank(),
-        panel.grid.major.y = element_line(colour = "grey91", linewidth = .3),
-        axis.line = element_line(colour = "grey70", linewidth = .3))
-```
-
-```{r}
-#| label: tbl-mirror-pairs
-#| tbl-cap: "**Rotations that recode to the same angular disparity.** Each row pairs a rotation below 180° with the rotation above it that shortest-path recoding maps to the same disparity. Response times are geometric means of participant-level means, in seconds. The difference is the second member as a percentage of the first, so a positive value means the rotation above 180° was slower. Pairs whose 95% confidence intervals do not overlap are marked. 3D items are omitted, having been administered only above 180°."
-
-mirror_pairs |>
-  transmute(
-    stimulus,
-    pair = sprintf("%d° vs %d°", angle_full_below, angle_full_above),
-    disparity = sprintf("%d°", disparity),
-    rt_below = sprintf("%.2f", rt_below),
-    rt_above = sprintf("%.2f", rt_above),
-    diff = paste0(sprintf("%+.1f%%", pct), if_else(reliable, "*", ""))
-  ) |>
-  knitr::kable(
-    col.names = c("Stimulus", "Pair", "Disparity", "Below 180°",
-                  "Above 180°", "Difference"),
-    booktabs = TRUE, linesep = "", align = c("l", "l", "r", "r", "r", "r")
-  )
-```
-
-
-## Accuracy and the age gradient in angular sensitivity
+# Accuracy and the age gradient in angular sensitivity
 
 ```{r}
 #| label: supp-guess-data
 
-# Run-level accuracy must be computed before restricting to correct responses,
-# so it is taken from the full trial set rather than from mrot_lme_data.
-# angle_sc is added here rather than inherited: mrot_rt_trial carries raw angle
-# only, and mrot_lme_data has already dropped incorrect trials, which are needed
-# below to compute each assessment's accuracy.
-guess_trials <- mrot_rt_trial |>
-  filter(is.finite(log_rt), trial_number != 1, !is.na(angle)) |>
-  mutate(angle_sc = (angle - mean(angle)) / deg)
-
-# A flat accuracy cut-off applies the same bar to an assessment of 12 trials and
-# one of 80, where the same proportion correct is far weaker evidence of
-# above-chance performance. The binomial screen instead asks, for each
-# assessment, whether that many correct responses out of that many trials is
-# unlikely under random responding, so the bar adapts to the trial count.
-guess_run_acc <- guess_trials |>
-  summarise(n_tr = n(), n_corr = sum(correct), acc = mean(correct), .by = run_id) |>
-  filter(n_tr >= min_trials) |>
-  mutate(p_chance = pbinom(n_corr - 1, n_tr, 0.5, lower.tail = FALSE),
-         above_chance = p_chance < .05)
-
-guess_acc_by_age <- guess_trials |>
-  distinct(run_id, age_group) |>
-  inner_join(guess_run_acc, by = "run_id") |>
-  summarise(acc = mean(acc), .by = age_group) |>
-  arrange(age_group)
-
-# One angle slope per assessment, from 2D items only. Assessments contributing
-# fewer than three distinct angles or eight trials cannot support a slope.
-guess_run_slopes <- guess_trials |>
-  filter(correct == 1, item_group == "2d") |>
-  inner_join(guess_run_acc |> select(run_id, acc, above_chance), by = "run_id") |>
-  nest(d = -c(run_id, site_label, age_group, acc, above_chance)) |>
-  mutate(slope = map_dbl(d, \(x) if (n_distinct(x$angle_sc) < 3 || nrow(x) < 8) NA_real_
-                         else coef(lm(log_rt ~ angle_sc, data = x))[["angle_sc"]])) |>
-  select(-d) |>
-  filter(!is.na(slope))
-
-stopifnot(nrow(guess_run_slopes) > 0)
-
-# Screens are kept as an ordered list of (label, predicate) pairs so the flat
-# cut-offs and the binomial screen can be reported side by side in one table.
-guess_screens <- list(
-  list(label = "all runs",     f = \(d) d),
-  list(label = "acc >= 0.60",  f = \(d) filter(d, acc >= 0.60)),
-  list(label = "acc >= 0.75",  f = \(d) filter(d, acc >= 0.75)),
-  list(label = "acc >= 0.85",  f = \(d) filter(d, acc >= 0.85)),
-  list(label = "above chance", f = \(d) filter(d, above_chance))
-)
-guess_screen_levels <- map_chr(guess_screens, "label")
-
-guess_summarise <- function(df, ...) {
-  df |> group_by(...) |>
-    summarise(n = dplyr::n(), m = mean(slope),
-              se = sd(slope) / sqrt(dplyr::n()), .groups = "drop") |>
-    mutate(cell = sprintf("%.3f (%.3f, %.3f)", m, m - 1.96 * se, m + 1.96 * se))
-}
-
-guess_by_age <- guess_screens |>
-  map(\(s) guess_run_slopes |> s$f() |> guess_summarise(age_group) |>
-        mutate(thresh = s$label)) |>
-  list_rbind() |>
-  mutate(thresh = factor(thresh, levels = guess_screen_levels))
-
-# assessments surviving each screen, for the retention comparison in the text
-guess_retained <- guess_screens |>
-  map(\(s) tibble(thresh = s$label, n = nrow(s$f(guess_run_slopes)))) |>
-  list_rbind()
-guess_ret <- function(label) {
-  i <- match(label, guess_retained$thresh); stopifnot(!is.na(i))
-  guess_retained[i, ]
-}
-
-# oldest minus youngest band, at each threshold
-guess_gradient <- guess_by_age |>
-  group_by(thresh) |>
-  arrange(age_group, .by_group = TRUE) |>
-  summarise(gradient = last(m) - first(m), .groups = "drop")
-
-# looked up by label rather than by vector name, so a change in factor ordering
-# or threshold labelling fails loudly here rather than silently mismatching
-guess_grad <- function(label) {
-  i <- match(label, guess_gradient$thresh)
-  stopifnot(!is.na(i))
-  guess_gradient$gradient[i]
-}
+source(here("helper", "accuracy_screens.R"))
 
 # Quantitative check on the random-responding account. If low accuracy flattens
 # slopes purely because some correct trials are lucky guesses, the attenuation
@@ -823,15 +887,15 @@ source(here("helper", "run_slopes.R"))
 guess_run_slopes_3d <- run_angle_slopes(mrot_rt_trial, "3d", deg = deg, min_trials = min_trials)
 guess_by_site <- bind_rows(
   guess_run_slopes |> guess_summarise(site_label, age_group) |>
-    mutate(thresh = "all runs", stimulus = "2D"),
+    mutate(thresh = "all assessments", stimulus = "2D"),
   guess_run_slopes |> filter(above_chance) |>
     guess_summarise(site_label, age_group) |> mutate(thresh = guess_site_screen, stimulus = "2D"),
   guess_run_slopes_3d |> guess_summarise(site_label, age_group) |>
-    mutate(thresh = "all runs", stimulus = "3D"),
+    mutate(thresh = "all assessments", stimulus = "3D"),
   guess_run_slopes_3d |> filter(above_chance) |>
     guess_summarise(site_label, age_group) |> mutate(thresh = guess_site_screen, stimulus = "3D")
 ) |>
-  mutate(thresh = factor(thresh, levels = c("all runs", guess_site_screen)))
+  mutate(thresh = factor(thresh, levels = c("all assessments", guess_site_screen)))
 
 # The 3D sentence: counts of young Colombian assessments with a 3D slope, and a
 # clearly positive 3D slope at every site from age 8, with or without the screen.
@@ -845,16 +909,32 @@ stopifnot(all(guess_by_site |>
                 mutate(lo = m - 1.96 * se) |> pull(lo) > 0))
 ```
 
-Items have two response options, so chance performance is 50%. A child answering at random still produces correct trials, and the response times on those trials carry no information about angular disparity, which flattens that child's estimated angle slope. Because accuracy rises with age, any such mechanism predicts an age gradient in angular sensitivity even if the underlying process were identical at every age. Mean run accuracy in this sample is `r sprintf("%.2f", guess_acc_by_age$acc[1])` among 5--7 year olds, `r sprintf("%.2f", guess_acc_by_age$acc[2])` among 8--10 year olds and `r sprintf("%.2f", guess_acc_by_age$acc[3])` among 11--13 year olds, so the concern is real.
+Because each item has only two response options, children who respond without attempting the rotation will still answer around half of the items correctly by chance. Response times on these trials do not increase with rotation angle, as no rotation was performed, and including them flattens the estimated angle slope. Younger children are less accurate (mean accuracy `r fmt_r(guess_acc_by_age$acc[1])`, `r fmt_r(guess_acc_by_age$acc[2])`, and `r fmt_r(guess_acc_by_age$acc[3])` at 5--7, 8--10, and 11--13 years), so more of their correct trials may arise in this way, which alone could make their slopes appear flatter. We tested this by estimating an angle slope for each assessment from its correct 2D trials, which span the full 20--160° range, and averaging these slopes within age bands after excluding assessments with accuracy near chance. Our main criterion was a binomial screen, which retains an assessment only if its number of correct responses would be unlikely if the child were responding at random (one-sided *p* < .05). Unlike a fixed cut-off, this takes into account how many trials the assessment contains. We also applied fixed accuracy cut-offs of 60%, 75%, and 85%.
 
-@tbl-guess-age addresses it by estimating a separate angle slope for each assessment and then averaging those slopes within age bands, progressively excluding assessments whose overall accuracy falls near chance. Slopes are estimated from the 2D items alone, which span the full 20--160° range; pooling across stimulus types would confound the comparison, since 2D and 3D items differ in both baseline response time and the angles at which they were administered. Alongside the flat accuracy cut-offs the table reports a binomial screen, which retains an assessment when its number of correct responses is unlikely under random responding given its own trial count (one-sided *p* < .05). This adapts the bar to assessment length, where a flat cut-off holds a short assessment to the same proportion as a long one on much weaker evidence.
+@tbl-guess-site reports these slopes within each site, using the binomial screen because these cells are small (as few as `r min(guess_by_site$n[guess_by_site$thresh == guess_site_screen & guess_by_site$stimulus == "2D"])` assessments once restricted). Without the screen, the youngest children at the two Colombian sites show 2D slopes not significantly different from zero, which appear as the near-flat functions in those panels of Figure 1 of the main text. With the screen, every site-by-age cell shows a clearly positive slope. The angular disparity effect is therefore present at all four sites and all three ages among children performing above chance. From age 8 the 3D slope is also clearly positive at every site, with or without the screen. Among 5–7-year-olds at the Colombian sites, too few assessments contribute a 3D slope (`r young_3d_n("all assessments")`, or `r young_3d_n(guess_site_screen)` after screening) to estimate it.
 
-The age gradient shrinks substantially but does not disappear. It falls from `r sprintf("%.3f", guess_grad("all runs"))` log units per 40° across all assessments to `r sprintf("%.3f", guess_grad("acc >= 0.75"))` once assessments below 75% accuracy are excluded, so roughly `r round(100 * (guess_grad("all runs") - guess_grad("acc >= 0.75")) / guess_grad("all runs"))`% of the apparent developmental change in angular sensitivity is attributable to younger children responding at chance on a substantial share of trials. The binomial screen gives the same gradient (`r sprintf("%.3f", guess_grad("above chance"))`) while retaining `r guess_ret("above chance")$n` of the `r guess_ret("all runs")$n` assessments rather than `r guess_ret("acc >= 0.75")$n`, so the result does not depend on where the bar is set. A smaller gradient remains under every screen we examined, and regressing each assessment's slope on its accuracy and age band leaves both predictors significant, so accuracy does not account for the gradient in full.
+```{r}
+#| label: tbl-guess-site
+#| tbl-cap: "**Angle slopes by site and age band, before and after excluding assessments near chance accuracy.** Each assessment contributes one slope, estimated separately from its 2D and its 3D trials, and cells give the mean with a 95% confidence interval and the number of assessments."
 
-We are deliberately agnostic about which process produces the accuracy-related part. Random responding is the obvious candidate and makes a quantitative prediction, since a child with accuracy $a$ should have a fraction $(2a-1)/a$ of their correct trials genuinely solved and the estimated slope should be attenuated by that factor. Binning assessments by accuracy and scaling that prediction to match the most accurate band, the observed slopes are `r paste(sprintf("%.3f", acc_bin_tbl$obs), collapse = ", ")` against predicted values of `r paste(sprintf("%.3f", acc_bin_tbl$pred), collapse = ", ")` for bands averaging `r paste(sprintf("%.2f", acc_bin_tbl$a), collapse = ", ")` accuracy. The ordering matches, but the departures average `r sprintf("%.3f", mean(abs(acc_bin_tbl$obs - acc_bin_tbl$pred)))` against a mean standard error of `r sprintf("%.3f", mean(acc_bin_tbl$se))`, and the least accurate band has a slope that is reliably negative rather than merely attenuated. Random responding can move a slope toward zero but cannot reverse it, so something further is going on in that band, most plausibly children abandoning items that look difficult and answering quickly. We therefore describe this part of the gradient as accuracy-related rather than attributing it specifically to guessing.
+guess_site_tbl <- guess_by_site |>
+  mutate(entry = sprintf("%s n=%d", cell, n)) |>
+  select(stimulus, thresh, site_label, age_group, entry) |>
+  pivot_wider(names_from = age_group, values_from = entry) |>
+  arrange(stimulus, thresh, site_label) |>
+  rename(Stimulus = stimulus, Screen = thresh, Site = site_label) |>
+  kable_apa(booktabs = TRUE, linesep = "", align = c("l", "l", "l", "r", "r", "r"))
 
+if (knitr::is_latex_output()) {
+  guess_site_tbl <- kableExtra::kable_styling(
+    guess_site_tbl, latex_options = "HOLD_position", font_size = 8)
+}
+guess_site_tbl
+```
 
-\clearpage
+Pooled across sites (@tbl-guess-age), the binomial screen retains `r guess_ret("above chance")$n` of the `r guess_ret("all assessments")$n` assessments and reduces the age gradient by approximately `r round(100 * (guess_grad("all assessments") - guess_grad("above chance")) / guess_grad("all assessments"))`%, from `r sprintf("%.3f", guess_grad("all assessments"))` to `r sprintf("%.3f", guess_grad("above chance"))` log units per 40°. Older children still show steeper slopes than younger children, and the fixed cut-offs give similar gradients of `r sprintf("%.3f", min(map_dbl(c("acc >= 0.60", "acc >= 0.75", "acc >= 0.85"), guess_grad)))` to `r sprintf("%.3f", max(map_dbl(c("acc >= 0.60", "acc >= 0.75", "acc >= 0.85"), guess_grad)))`. When accuracy and age band are entered together as predictors of each assessment's slope, both remain significant. The age difference is therefore only partly attributable to random responding.
+
+Random responding also cannot explain the least accurate assessments. Because response times on chance-correct trials do not depend on rotation angle, they can flatten a slope toward zero but cannot reverse it. Among assessments with 40--60% accuracy, however, the slope is negative (`r fmt_est(acc_bin_tbl$obs[1])`, SE = `r fmt_se(acc_bin_tbl$se[1])`), meaning that these children responded faster to more rotated items. This is consistent with children responding quickly to items that appeared difficult, one of the rotation-insensitive strategies discussed in the main text.
 
 ```{r}
 #| label: tbl-guess-age
@@ -866,8 +946,10 @@ guess_age_tbl <- guess_by_age |>
   pivot_wider(names_from = age_group, values_from = entry) |>
   left_join(guess_gradient, by = "thresh") |>
   mutate(gradient = sprintf("%+.3f", gradient)) |>
+  # the cut-off labels are lookup keys in helper/accuracy_screens.R; print them as in the text
+  mutate(thresh = str_replace(thresh, "^acc >= 0\\.(\\d+)$", "accuracy \\1% or above")) |>
   rename(Screen = thresh, Gradient = gradient) |>
-  knitr::kable(booktabs = TRUE, linesep = "", align = c("l", "r", "r", "r", "r"))
+  kable_apa(booktabs = TRUE, linesep = "", align = c("l", "r", "r", "r", "r"))
 
 if (knitr::is_latex_output()) {
   guess_age_tbl <- kableExtra::kable_styling(
@@ -876,460 +958,7 @@ if (knitr::is_latex_output()) {
 guess_age_tbl
 ```
 
-@tbl-guess-site repeats the comparison within each site. In the unrestricted data the youngest children at the two Colombian sites show slopes that are statistically indistinguishable from zero, which is visible as the near-flat 2D functions in those panels of Figure 1 of the main text. Once assessments near chance are excluded, every site-by-age cell shows a clearly positive slope. The angular disparity effect is therefore present in all four sites at all three ages among children who were performing the task above chance, and its apparent absence among the youngest Colombian children reflects chance-level responding rather than an absence of mental rotation. Because the site-by-age cells are the smallest reported here, this table applies the binomial screen rather than a flat cut-off, which retains more assessments for the same conclusion. These restricted cells remain small, however, containing as few as `r min(guess_by_site$n[guess_by_site$thresh == guess_site_screen & guess_by_site$stimulus == "2D"])` assessments, so the restricted estimates are correspondingly imprecise.
+# References {.unnumbered}
 
-The same comparison for 3D items appears in the lower half of @tbl-guess-site. From age 8 the 3D slope is clearly positive at every site, with or without the screen. Among 5–7-year-olds at the two Colombian sites too few assessments contribute a 3D slope (`r young_3d_n("all runs")`) to estimate it, and excluding assessments near chance leaves `r young_3d_n(guess_site_screen)`.
-
-```{r}
-#| label: tbl-guess-site
-#| tbl-cap: "**Angle slopes by site and age band, before and after excluding assessments near chance accuracy.** As in the previous table, each assessment contributes one slope estimated separately from its 2D and its 3D trials, and cells give the mean with a 95% confidence interval and the number of assessments."
-
-guess_site_tbl <- guess_by_site |>
-  mutate(entry = sprintf("%s n=%d", cell, n)) |>
-  select(stimulus, thresh, site_label, age_group, entry) |>
-  pivot_wider(names_from = age_group, values_from = entry) |>
-  arrange(stimulus, thresh, site_label) |>
-  rename(Stimulus = stimulus, Screen = thresh, Site = site_label) |>
-  knitr::kable(booktabs = TRUE, linesep = "", align = c("l", "l", "l", "r", "r", "r"))
-
-if (knitr::is_latex_output()) {
-  guess_site_tbl <- kableExtra::kable_styling(
-    guess_site_tbl, latex_options = "HOLD_position", font_size = 8)
-}
-guess_site_tbl
-```
-
-\clearpage
-
-## Accuracy by rotation angle
-
-The main text reports that accuracy falls as angular disparity rises, alongside the increase in response time. @tbl-accuracy-angle gives the underlying cell means, broken down by site and age band, so the pattern can be checked where the aggregate model averages over it.
-
-The decline is present in every site and every age band, and is of broadly similar magnitude across age bands, falling by roughly 15 to 21 percentage points across the 2D range in each. The youngest children sit lower throughout rather than declining more steeply, which places them nearest the guessing floor at every angle and is the accuracy counterpart of the pattern examined above. For the 3D items the decline is not monotonic, with accuracy at 120° close to or slightly above accuracy at 80° in several cells; those items span only three rotations and sit much nearer the guessing floor throughout, so their accuracy gradient is correspondingly less well resolved than their response time gradient.
-
-```{r}
-#| label: supp-accuracy-angle
-
-acc_supp <- mrot_rt_trial |>
-  filter(trial_number != 1, !is.na(angle)) |>
-  summarise(acc = mean(correct), n = n(), .by = c(item_group, site_label, age_group, angle))
-
-acc_supp_overall <- mrot_rt_trial |>
-  filter(trial_number != 1, !is.na(angle)) |>
-  summarise(acc = mean(correct), n = n(), .by = c(item_group, angle))
-```
-
-```{r}
-#| label: tbl-accuracy-angle
-#| tbl-cap: "**Accuracy by rotation angle, site and age band.** Cells give the proportion of correct responses, pooling adaptive and fixed-form administrations and excluding each run's first trial. Dashes mark angles at which a stimulus type was not administered: 3D items were presented only at 40°, 80° and 120°, and the 20° rotation exists only for the rabbit stimulus."
-
-acc_tbl <- bind_rows(
-  acc_supp |> mutate(grp = as.character(site_label)),
-  acc_supp |> summarise(acc = weighted.mean(acc, n), .by = c(item_group, age_group, angle)) |>
-    mutate(grp = "All sites")
-) |>
-  mutate(item_group = str_to_upper(item_group),
-         # site_label is character in mrot_rt_trial, so the ordering is taken
-         # from the values present rather than from levels()
-         grp = factor(grp, levels = c(sort(unique(as.character(acc_supp$site_label))),
-                                      "All sites"))) |>
-  select(item_group, grp, age_group, angle, acc) |>
-  mutate(acc = sprintf("%.2f", acc)) |>
-  pivot_wider(names_from = angle, values_from = acc, values_fill = "--",
-              names_sort = TRUE, values_fn = \(x) if (length(x) == 1) x else
-                stop("duplicate accuracy cells; check the grouping")) |>
-  arrange(item_group, grp, age_group)
-
-acc_tbl_out <- acc_tbl |>
-  rename(`Item type` = item_group, Site = grp, `Age band` = age_group) |>
-  knitr::kable(booktabs = TRUE, linesep = "",
-               align = c("l", "l", "l", rep("r", ncol(acc_tbl) - 3)))
-
-if (knitr::is_latex_output()) {
-  acc_tbl_out <- kableExtra::kable_styling(acc_tbl_out, font_size = 8,
-                                           latex_options = "HOLD_position")
-}
-acc_tbl_out
-```
-
-\clearpage
-
-## Coverage of the sex subsample
-
-```{r}
-#| label: supp-sex-coverage
-
-sex_runs <- mrot_rt_trial |>
-  distinct(run_id, user_id, site_label, age_group) |>
-  mutate(has_sex = user_id %in% (sex_data_cleaned |> filter(!is.na(sex)) |> pull(user_id)))
-
-sex_coverage <- sex_runs |>
-  summarise(assessments = n(), with_sex = sum(has_sex), .by = site_label) |>
-  mutate(coverage = 100 * with_sex / assessments) |>
-  arrange(site_label)
-
-co_sites <- c("uniandes-co-bogota", "uniandes-co-rural")
-sex_cov_co_full <- 100 * mean(sex_runs$site_label %in% co_sites)
-sex_cov_co_sub  <- 100 * mean(sex_runs$site_label[sex_runs$has_sex] %in% co_sites)
-
-# same fitted model, averaged over all trials and over the subsample only, so
-# the comparison isolates composition from model specification
-sex_cov_sub_data <- mrot_lme_data |>
-  semi_join(sex_data_cleaned |> filter(!is.na(sex)), by = "user_id")
-
-sex_cov_slope <- \(nd) slopes(full_mod_supp, newdata = nd, re.form = NA,
-                              variables = "angle_sc", by = "task") |>
-  as_tibble() |> pull(estimate)
-sex_cov_slope_full <- sex_cov_slope(mrot_lme_data)
-sex_cov_slope_sub  <- sex_cov_slope(sex_cov_sub_data)
-```
-
-Sex was not recorded for every child, so the analyses in the third research question rest on a subset of the assessments used elsewhere. Coverage is uneven across sites, as @tbl-sex-coverage shows, and the subsample consequently over-represents the two Colombian sites, which supply `r sprintf("%.0f", sex_cov_co_sub)`% of its assessments against `r sprintf("%.0f", sex_cov_co_full)`% of the full sample. Age composition is almost unchanged.
-
-Because angular sensitivity differs across sites, that shift could in principle bias the angle slopes estimated on the subsample. It does not. Holding the fitted model fixed and averaging its marginal angle slope first over all trials and then over the subsample alone gives `r sprintf("%.3f", sex_cov_slope_full)` and `r sprintf("%.3f", sex_cov_slope_sub)` respectively, a difference well inside one standard error. The angle slope reported in the sex models differs slightly from the one in Table 4 of the main text for a different reason, namely that those models add sex to the interaction structure, not because of who is in the subsample.
-
-
-```{r}
-#| label: tbl-sex-coverage
-#| tbl-cap: "**Availability of sex data by site.** Assessments are those entering the angular sensitivity analysis; the final column is the percentage of them for which sex was recorded."
-
-sex_coverage |>
-  mutate(coverage = sprintf("%.1f%%", coverage)) |>
-  knitr::kable(
-    col.names = c("Site", "Assessments", "With sex recorded", "Coverage"),
-    booktabs = TRUE, linesep = "", align = c("l", "r", "r", "r")
-  )
-```
-
-## Sex differences under the two averaging schemes
-
-The sex analyses reported in the main text use observed-trial averaging, as elsewhere. @tbl-sex-weight-compare reports each sex comparison under both schemes. Every conclusion is the same under both: the overall sex effect on response time, the absence of a sex difference in angle slope, and the absence of a sex difference in ability. As with the angle slopes above, the balanced grid gives equal weight to sparse cells in which the five-way interaction is least well identified, which is why the main text reports the observed-trial estimates.
-
-```{r}
-#| label: supp-sex-weight-models
-#| cache: true
-
-mrot_lme_data_sex_supp <- mrot_lme_data |>
-  inner_join(sex_data_cleaned, by = "user_id") |>
-  filter(!is.na(sex)) |>
-  mutate(sex = factor(sex))
-contrasts(mrot_lme_data_sex_supp$sex) <- contr.sum(levels(mrot_lme_data_sex_supp$sex))
-
-sex_mod_supp <- lmer(log_rt ~ angle_sc * stimulus * site_label * age_sc * sex +
-                       trial_number * stimulus + adaptive * stimulus +  # as in the main text
-                       (1 + angle_sc | user_id),
-                     data = mrot_lme_data_sex_supp, REML = FALSE,
-                     control = lmerControl(optimizer = "bobyqa"))
-
-# balanced grid over the angle-by-stimulus cells that exist, crossed with
-# site, sex and a uniform age sequence
-stim_map_sex <- mrot_lme_data_sex_supp |> distinct(angle_sc, stimulus, item_group)
-sex_grid_supp <- stim_map_sex |>
-  tidyr::expand_grid(age_sc = seq(min(mrot_lme_data_sex_supp$age_sc),
-                                  max(mrot_lme_data_sex_supp$age_sc), length.out = 50)) |>
-  tidyr::expand_grid(site_label = levels(mrot_lme_data_sex_supp$site_label),
-                     sex = levels(mrot_lme_data_sex_supp$sex)) |>
-  mutate(site_label = factor(site_label, levels(mrot_lme_data_sex_supp$site_label)),
-         sex = factor(sex, levels(mrot_lme_data_sex_supp$sex)),
-         trial_number = mean(mrot_lme_data_sex_supp$trial_number)) |>
-  tidyr::expand_grid(adaptive = factor(levels(mrot_lme_data_sex_supp$adaptive),
-                                       levels(mrot_lme_data_sex_supp$adaptive)))
-
-sex_row <- function(nd, scheme) {
-  overall <- avg_comparisons(sex_mod_supp, variables = "sex", newdata = nd, re.form = NA)
-  bydim   <- avg_comparisons(sex_mod_supp, variables = "sex", by = "item_group",
-                             newdata = nd, re.form = NA)
-  slopes_ <- slopes(sex_mod_supp, variables = "angle_sc", by = "sex",
-                    newdata = nd, re.form = NA)
-  sdiff <- slopes(sex_mod_supp, variables = "angle_sc", by = "sex",
-                  newdata = nd, re.form = NA, hypothesis = difference ~ pairwise)
-  bind_rows(
-    tibble(quantity = "Sex effect on RT", level = "All trials",
-           estimate = overall$estimate, p = overall$p.value),
-    tibble(quantity = "Sex effect on RT", level = toupper(as.character(bydim$item_group)),
-           estimate = bydim$estimate, p = bydim$p.value),
-    tibble(quantity = "Angle slope", level = as.character(slopes_$sex),
-           estimate = slopes_$estimate, p = slopes_$p.value),
-    tibble(quantity = "Sex difference in angle slope", level = "All trials",
-           estimate = sdiff$estimate, p = sdiff$p.value)
-  ) |> mutate(scheme = scheme)
-}
-
-# ability (one score per run; no angle or stimulus dimension to balance)
-mrot_df_sex_supp <- mrot_df |>
-  inner_join(sex_data_cleaned, by = "user_id") |>
-  filter(!is.na(sex), !is.na(metric_value), !is.na(age)) |>
-  mutate(sex = factor(sex), site_label = factor(site_label)) |>
-  rename(ability = metric_value)
-contrasts(mrot_df_sex_supp$sex) <- contr.sum(levels(mrot_df_sex_supp$sex))
-contrasts(mrot_df_sex_supp$site_label) <- contr.sum(levels(mrot_df_sex_supp$site_label))
-
-ability_mod_supp <- lmer(ability ~ age * sex * site_label + (1 | user_id),
-                         data = mrot_df_sex_supp)
-ability_grid_supp <- tidyr::expand_grid(
-  site_label = levels(mrot_df_sex_supp$site_label),
-  sex = levels(mrot_df_sex_supp$sex),
-  age = seq(min(mrot_df_sex_supp$age), max(mrot_df_sex_supp$age), length.out = 50)) |>
-  mutate(site_label = factor(site_label, levels(mrot_df_sex_supp$site_label)),
-         sex = factor(sex, levels(mrot_df_sex_supp$sex)))
-
-ability_row <- function(nd, scheme) {
-  a <- avg_comparisons(ability_mod_supp, variables = "sex", newdata = nd, re.form = NA)
-  tibble(quantity = "Sex effect on ability", level = "All scores",
-         estimate = a$estimate, p = a$p.value, scheme = scheme)
-}
-
-sex_weight_compare <- bind_rows(
-  sex_row(mrot_lme_data_sex_supp, "observed"),
-  sex_row(sex_grid_supp, "grid"),
-  ability_row(mrot_df_sex_supp, "observed"),
-  ability_row(ability_grid_supp, "grid")
-)
-# the text and caption say every conclusion is the same under both schemes
-stopifnot(sex_weight_compare |>
-            summarise(same = n_distinct(p < .05) == 1, .by = c(quantity, level)) |>
-            pull(same) |> all())
-```
-
-```{r}
-#| label: tbl-sex-weight-compare
-#| tbl-cap: "Sex comparisons from the same fitted model, averaged over the observed trials and over a balanced grid of cells. Estimates for response time are on the log scale."
-
-sex_weight_compare |>
-  mutate(cell = sprintf("%+.3f (p %s)", estimate, map_chr(p, fmt_p))) |>
-  select(quantity, level, scheme, cell) |>
-  tidyr::pivot_wider(names_from = scheme, values_from = cell) |>
-  knitr::kable(
-    col.names = c("", "Level", "Observed trials", "Balanced grid"),
-    booktabs = TRUE, linesep = "", align = c("l", "l", "r", "r")
-  )
-```
-
-\clearpage
-
-## Marginal reliability and the latent scale
-
-Reliability is the share of the variation between children that is systematic rather
-than measurement error. Both model types measure the same children on the same items,
-so they should not differ greatly in reliability, yet the values returned by
-`mirt::marginal_rxx` do differ sharply, at `r rxx_rng[["2pl"]]$default` for the 2PL
-model and `r rxx_rng[["rasch"]]$default` for the Rasch model.
-
-That gap is a property of the scale rather than of the models. The ability scale has no
-natural unit. The 2PL model estimates item discriminations freely, and they come out
-near 1.8 with the latent variance close to 1. The Rasch model fixes every discrimination
-at 1, so the latent scale stretches to absorb the same spread of performance and the
-variance rises to around 6. The two are the same picture at different magnifications.
-
-Marginal reliability is true-score variance over true-score plus error variance. With a
-conditional error variance of $1/I(\theta)$ and a latent variance of $v$, that is
-$vI(\theta) / (vI(\theta) + 1)$. `marginal_rxx` integrates $I(\theta) / (I(\theta) + v)$,
-which places $v$ where $1/v$ belongs. The two expressions coincide exactly when $v = 1$
-and diverge otherwise. Holding information fixed and letting $v$ grow, reliability should
-approach 1, because measurement error becomes negligible beside the real variation; the
-first expression does this and the second approaches 0. Supplying `mean` and `sd` to
-`marginal_rxx` does not address this, since those arguments change only the density
-integrated against and not the ratio.
-
-@tbl-rxx reports both computations with the fitted latent variance alongside, together
-with empirical reliabilities from the EAP scores, which make no distributional assumption.
-The default and corrected values agree to three decimal places for exactly those groups
-whose variance is 1, and nowhere else, which is what identifies the discrepancy as an
-artefact of the formula. On the corrected figures the two model types are comparable,
-and the empirical reliabilities agree with them.
-
-The default values also create a misleading impression of differences between sites. Under
-`marginal_rxx` the 2PL reliabilities run from `r rxx_default_ends$lo` at
-`r rxx_default_ends$lo_site` to `r rxx_default_ends$hi` at `r rxx_default_ends$hi_site`,
-which would suggest the task measures least well at the rural Colombian site and best in
-Leipzig. That ordering simply tracks the estimated latent variances, which are in turn
-relative to the reference group whose variance is fixed at 1. Evaluated against each site's
-own distribution the four sites are close together, and the rural site is indistinguishable
-from Leipzig. The empirical reliabilities, which make no distributional assumption, show no
-systematic ordering across sites either.
-
-```{r}
-#| label: tbl-rxx
-#| tbl-cap: "**Marginal reliability by site and model type.** `marginal_rxx` is the value returned by that function's default. Fitted evaluates the same quantity against each group's estimated latent distribution. Empirical is computed from the EAP scores. Values are from the 81-item scalar models."
-
-site_rxx |>
-  mutate(itemtype = itemtype |> fct_recode("Rasch" = "rasch", "2PL" = "2pl")) |>
-  arrange(itemtype, site_label) |>
-  mutate(across(c(var_theta), \(x) sprintf("%.2f", x)),
-         across(c(rxx, rxx_fitted, rxx_empirical), \(x) sprintf("%.3f", x))) |>
-  select(itemtype, site_label, var_theta, rxx, rxx_fitted, rxx_empirical) |>
-  knitr::kable(
-    col.names = c("Model", "Site", "var(theta)", "marginal_rxx", "Fitted", "Empirical"),
-    booktabs = TRUE, linesep = "", align = c("l", "l", "r", "r", "r", "r")
-  )
-```
-
-\clearpage
-
-# Sensitivity to the run exclusions
-
-The main analyses exclude assessments collected on an early build of the task,
-assessments with fewer than `r min_trials` trials, assessments outside the 5–14
-year age range, and repeat assessments within `r min_gap_months` months of an
-earlier one (see Methods). To check that these choices do not drive the results,
-the whole pipeline (IRT calibration, invariance comparison, reliability, and the
-response time and ability models) was rerun keeping every assessment with a
-recorded age. @tbl-exclusion-sensitivity compares the headline results. None
-changes in direction or significance.
-
-```{r}
-#| label: tbl-exclusion-sensitivity
-#| tbl-cap: "**Headline results with and without the run exclusions.** The main analysis applies the exclusions described in the Methods. The second column reruns every analysis on all assessments with a recorded age. Invariance results are under the published slope prior. Sex differences in ability are in standard deviations of ability, with 95% confidence intervals."
-
-stopifnot(!is.null(excl_sens), setequal(excl_sens$exclusions, c("main", "relaxed")))
-
-excl_rows <- excl_sens |>
-  mutate(
-    sample   = glue("{format(n_children, big.mark = ',')} children, {format(n_runs, big.mark = ',')} assessments"),
-    best     = str_replace(best_model, "^2pl", "2PL") |> str_replace("^rasch", "Rasch"),
-    dbic     = as.character(round(dbic_configural)),
-    sex_sd   = sprintf("%.2f [%.2f, %.2f]", sex_sd, sex_sd_lo, sex_sd_hi),
-    age_sex  = paste0("p ", map_chr(age_sex_p, fmt_p)),
-    sex_site = glue("$\\chi^2$({sex_site_df}) = {sprintf('%.2f', sex_site_chisq)}, p {map_chr(sex_site_p, fmt_p)}"),
-    angle    = glue("{angle_str} ({angle_pct})"),
-    rt_sex   = glue("{rt_sex_str} (boys {rt_sex_pct})")
-  ) |>
-  select(exclusions, sample, best, dbic, age_str, sex_sd, age_sex, sex_site, angle, rt_sex) |>
-  mutate(across(everything(), as.character)) |>
-  pivot_longer(-exclusions, names_to = "result") |>
-  pivot_wider(names_from = exclusions, values_from = value) |>
-  mutate(result = recode_values(result,
-    "sample" ~ "Sample",
-    "best" ~ "Preferred invariance model (BIC)",
-    "dbic" ~ "ΔBIC, configural vs. preferred",
-    "age_str" ~ "Age effect on ability ($\\theta$ per year)",
-    "sex_sd" ~ "Sex difference in ability (SD)",
-    "age_sex" ~ "Age × sex interaction in ability",
-    "sex_site" ~ "Sex × site interaction in ability",
-    "angle" ~ "Angle effect on response time (per 40°)",
-    "rt_sex" ~ "Sex difference in response time")) |>
-  select(result, main, relaxed)
-
-# % starts a comment in LaTeX, and the cells carry inline math, so they are
-# passed through unescaped
-if (knitr::is_latex_output()) {
-  excl_rows <- excl_rows |> mutate(across(everything(), \(x) str_replace_all(x, "%", "\\\\%")))
-}
-
-# The format is set explicitly: left to knitr inside Quarto, the cells are
-# escaped despite escape = FALSE, and the math prints as literal text
-excl_tbl <- knitr::kable(
-  excl_rows,
-  format = if (knitr::is_latex_output()) "latex" else "pipe",
-  col.names = c("Result", "Main analysis", "All assessments with a recorded age"),
-  booktabs = TRUE, linesep = "", escape = FALSE, align = c("l", "l", "l")
-)
-if (knitr::is_latex_output()) {
-  excl_tbl <- excl_tbl |>
-    kableExtra::kable_styling(font_size = 9) |>
-    kableExtra::column_spec(1, width = "4.2cm") |>
-    kableExtra::column_spec(2:3, width = "5.4cm")
-}
-excl_tbl
-```
-
-\clearpage
-
-# Sex difference in ability by age band
-
-```{r}
-#| label: tbl-sex-age-bound
-#| tbl-cap: "**Sex difference in ability by age band.** Differences (male − female) in units of $\\theta$ and in residual standard deviations after age × site, with 95% confidence intervals. The last column also corrects for the reliability of the EAP scores."
-
-source(here("helper", "sex_bounds.R"))
-sex_rel_supp <- mean(site_rxx$rxx_empirical[site_rxx$itemtype == "2pl"])
-sex_bounds_supp <- sex_ability_bounds(ability_mod_supp,
-                                      mrot_df_sex_supp |> mutate(task = "mrot"),
-                                      sex_rel_supp)
-fmt_ci <- \(e, l, h) sprintf("%.2f [%.2f, %.2f]", e, l, h)
-bind_rows(sex_bounds_supp$by_age |> mutate(group = as.character(group)),
-          sex_bounds_supp$overall |> mutate(group = "All ages")) |>
-  transmute(group,
-            theta = fmt_ci(est, lo, hi),
-            resid = fmt_ci(est_sd, lo_sd, hi_sd),
-            latent = fmt_ci(est_latent, lo_latent, hi_latent)) |>
-  knitr::kable(
-    format = if (knitr::is_latex_output()) "latex" else "pipe",
-    col.names = c("Age band", "$\\theta$", "Residual SD", "Residual SD, reliability-corrected"),
-    booktabs = TRUE, linesep = "", escape = FALSE, align = c("l", "r", "r", "r"))
-```
-
-\clearpage
-
-# Dimensionality
-
-```{r}
-#| label: dimensionality-data
-
-# from 06_dimensionality.qmd
-dimensionality <- read_rds(here("models/mrot_dimensionality.rds"))
-dim_cmp <- dimensionality$comparison
-dim_bic <- \(m) dim_cmp$BIC[dim_cmp$model == m]
-dim_bf <- dimensionality$bifactor
-dim_f2 <- \(x) sprintf("%.2f", x)
-dim_n_items <- ncol(read_rds(here("models/mrot/multigroup_dataset/overlap_items/mrot_2pl_f1_scalar.rds"))@data)
-
-# the text's claims
-stopifnot(
-  dim_bic("two_factor") < dim_bic("one_factor"),
-  dim_bic("testlet") > dim_bic("two_factor"),
-  dimensionality$r_two_tier > dimensionality$r_two_factor,
-  dim_bf$ecv > 0.70, dim_bf$omega_h > 0.80,
-  dim_bf$loading_2d_general > dim_bf$loading_3d_general,
-  dim_bf$loading_3d_specific > dim_bf$loading_3d_general
-)
-```
-
-The IRT models in the main text assume a single latent factor, with the 3D items serving as harder items of the same kind as the 2D items. We assessed this assumption by fitting five models to the `r dim_n_items` item instances used in the invariance comparison, with the same priors and fixed guessing parameter as the main models (@tbl-dimensionality): a single factor; correlated 2D and 3D factors; a bifactor model with a general factor and a factor specific to the 3D items; a testlet model with a general factor and a factor for each item class, capturing dependence among repeated presentations of the same item; and a two-tier model combining correlated 2D and 3D factors with the item-class factors.
-
-Two correlated factors fit better than one ($\Delta$BIC = `r round(dim_bic("one_factor") - dim_bic("two_factor"))`), and the correlation between them was modest (*r* = `r dim_f2(dimensionality$r_two_factor)`, and `r dim_f2(dimensionality$r_two_tier)` after accounting for item-class dependence in the two-tier model; estimated separately by site, `r dim_f2(min(dimensionality$site_r$r))` to `r dim_f2(max(dimensionality$site_r$r))`). The testlet model fit considerably worse than the two-factor model ($\Delta$BIC = `r round(dim_bic("testlet") - dim_bic("two_factor"))`), so the separate 3D factor is not explained by repeated presentation of the same items. In the bifactor model the general factor accounted for most of the common variance (explained common variance, ECV = `r dim_f2(dim_bf$ecv)`) and of the reliable variance in the total score ($\omega_h$ = `r dim_f2(dim_bf$omega_h)`; $\omega_h/\omega_{total}$ = `r dim_f2(dim_bf$omega_ratio)`), above conventional thresholds for treating a scale as essentially unidimensional [@rodriguez2016evaluating]. The general factor was, however, defined mainly by the 2D items (mean standardised loading `r dim_f2(dim_bf$loading_2d_general)`). The 3D items loaded more strongly on their specific factor (`r dim_f2(dim_bf$loading_3d_specific)`) than on the general factor (`r dim_f2(dim_bf$loading_3d_general)`), and only `r round(100 * dim_bf$ecv_3d_items)`% of their common variance was shared with it.
-
-The task score can therefore be treated as essentially unidimensional, which supports using a single ability estimate in the main analyses. This should not be read as showing that the 3D items measure the same ability as the 2D items. The 3D item set is small (three item classes), 3D items were presented only after the 2D items in fixed-form administrations, and adaptive administrations provided little 3D data, so these results cannot distinguish a partly distinct 3D ability from properties of this particular item set.
-
-```{r}
-#| label: tbl-dimensionality
-#| tbl-cap: "**Dimensionality of the task.** Models fitted to the overlapping item instances used in the invariance comparison, pooled across sites, with the priors and fixed guessing parameter of the main models. ΔBIC and ΔAIC are measured from the best model on each criterion. Item-class factors capture dependence among repeated presentations of the same item."
-
-dim_cmp |>
-  mutate(model = recode_values(model,
-           "one_factor" ~ "One factor",
-           "two_factor" ~ "Two correlated factors (2D, 3D)",
-           "bifactor" ~ "Bifactor: general + 3D-specific",
-           "testlet" ~ "Testlet: general + item-class factors",
-           "two_tier" ~ "Two-tier: 2D, 3D + item-class factors"),
-         across(c(BIC, AIC), \(x) sprintf("%.0f", x)),
-         across(c(dBIC, dAIC), \(x) sprintf("%.1f", x))) |>
-  select(model, n_pars, BIC, dBIC, AIC, dAIC) |>
-  knitr::kable(col.names = c("Model", "Parameters", "BIC", "ΔBIC", "AIC", "ΔAIC"),
-               booktabs = TRUE, linesep = "", align = c("l", "r", "r", "r", "r", "r"))
-```
-
-\clearpage
-
-# 3D versus 2D angle slopes
-
-```{r}
-#| label: tbl-slope-contrast-checks
-#| tbl-cap: "**3D vs. 2D angle slopes at shared angles.** Slopes in log RT per 40°."
-
-source(here("helper", "slope_contrast_checks.R"))
-slope_contrast_checks(mrot_lme_data, deg = deg) |>
-  mutate(check = recode_values(check,
-           "main" ~ "Main model",
-           "image" ~ "+ image random intercept",
-           "cat" ~ "Adaptive assessments only"),
-         across(c(runs, trials), \(x) format(x, big.mark = ",")),
-         across(c(slope_2d, slope_3d), \(x) sprintf("%.2f", x)),
-         estimate = sprintf("%.3f", estimate),
-         std.error = sprintf("%.3f", std.error),
-         p.value = map_chr(p.value, fmt_p) |> str_remove("^= ")) |>
-  select(check, runs, trials, slope_2d, slope_3d, estimate, std.error, p.value) |>
-  knitr::kable(col.names = c("Model", "Assessments", "Trials", "2D slope", "3D slope",
-                             "Δ (3D − 2D)", "SE", "p"),
-               booktabs = TRUE, linesep = "", align = c("l", rep("r", 7)))
-```
+::: {#refs}
+:::
