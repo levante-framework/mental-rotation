@@ -44,6 +44,9 @@ gt_apa <- function(tbl) {
   knitr::asis_output(paste("```{=openxml}", x, "```\n\n", sep = "\n"))
 }
 
+# three decimals with trailing zeros kept, for slope differences (Δb) and their SEs
+fmt_3 <- function(x) minus(sub("^-(0\\.0+)$", "\\1", formatC(x, format = "f", digits = 3)))
+
 fmt_se <- function(x) {
   digits <- if_else(abs(x) >= .005 | x == 0, 2, pmax(3, ceiling(-log10(abs(x)))))
   map2_chr(x, digits, \(v, d) formatC(v, format = "f", digits = d))

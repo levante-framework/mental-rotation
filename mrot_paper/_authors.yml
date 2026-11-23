@@ -86,7 +86,7 @@ author:
     roles:
       - data curation
       - writing – review & editing
-  - name: "Nilàm Ram"
+  - name: "Nilàm Ram"
     orcid: 0000-0003-1671-5257
     affiliations:
       - ref: stanford
@@ -116,26 +116,10 @@ author:
       - software
       - supervision
       - validation
-      - writing - original draft
-      - writing - review & editing
-    corresponding: true
-    email: mcfrank@stanford.edu
-
-roles:
-      - conceptualization
-      - data curation
-      - formal analysis
-      - funding acquisition
-      - investigation
-      - methodology
-      - project administration
-      - resources
-      - software
-      - supervision
-      - validation
-      - visualization
       - writing – original draft
       - writing – review & editing
+    corresponding: true
+    email: mcfrank@stanford.edu
 
 affiliations:
   - id: stanford

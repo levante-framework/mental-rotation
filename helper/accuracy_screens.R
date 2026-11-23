@@ -58,7 +58,7 @@ guess_summarise <- function(df, ...) {
   df |> group_by(...) |>
     summarise(n = dplyr::n(), m = mean(slope),
               se = sd(slope) / sqrt(dplyr::n()), .groups = "drop") |>
-    mutate(cell = sprintf("%.3f (%.3f, %.3f)", m, m - 1.96 * se, m + 1.96 * se))
+    mutate(cell = sprintf("%.3f [%.3f, %.3f]", m, m - 1.96 * se, m + 1.96 * se))
 }
 
 guess_by_age <- guess_screens |>

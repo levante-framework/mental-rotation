@@ -397,7 +397,8 @@ missing_sex_site <- \(site) missing_sex_by_site |> filter(site_label == site)
 if (main_analysis) stopifnot(
   setequal(missing_sex_by_site$site_label[missing_sex_by_site$p < .05],
            c("western-ca", "uniandes-co-rural")),
-  sign(missing_sex_site("western-ca")$est) != sign(missing_sex_site("uniandes-co-rural")$est),
+  # the text says "lower at western-ca" and "higher at uniandes-co-rural"
+  missing_sex_site("western-ca")$est < 0, missing_sex_site("uniandes-co-rural")$est > 0,
   missing_sex_overall_p > .05
 )
 ```
