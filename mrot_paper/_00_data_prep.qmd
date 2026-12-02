@@ -190,7 +190,7 @@ stopifnot(n_runs_all == sum(site_n_df$n_runs),
           n_runs_all == n_excluded$n_runs + n_final$n_runs)
 
 # Headline results rerun without the exclusions (05_exclusion_sensitivity.qmd),
-# reported in the Methods and Table S1. Absent while 05 itself runs the paper's
+# reported in the Methods and Table S2.1. Absent while 05 itself runs the paper's
 # code, which is why its absence is allowed here.
 excl_sens_file <- here("models/mrot_exclusion_sensitivity.rds")
 excl_sens <- if (file.exists(excl_sens_file)) read_rds(excl_sens_file) else NULL
@@ -216,7 +216,7 @@ excl_reasons <- run_data |>
   mutate(age_gap = age - lag(age)) |>
   ungroup() |>
   mutate(reason = case_when(
-    early_build ~ "collected on an early build of the task",
+    early_build ~ "uniandes-co-bogota assessments collected on an early build of the task that differed from the version used at the other sites",
     num_attempted < min_trials ~ glue("with fewer than {min_trials} trials"),
     is.na(age) ~ "with no recorded age",
     age < 5 | age > 14 ~ "outside the target age range",
@@ -224,15 +224,19 @@ excl_reasons <- run_data |>
       # Ordered as applied, not by size, so the reported list and the order of
       # attribution agree. Attributing in a different order moves assessments
       # between reasons without changing the total.
-      fct_relevel("collected on an early build of the task",
+      fct_relevel("uniandes-co-bogota assessments collected on an early build of the task that differed from the version used at the other sites",
                   glue("with fewer than {min_trials} trials"),
                   "with no recorded age",
                   "outside the target age range")) |>
   count(reason)
 
+# the text attributes every early-build assessment to uniandes-co-bogota
+stopifnot(all(run_data$site[run_data$early_build] == "pilot_uniandes_co"),
+          all(run_data$dataset[run_data$early_build] == "pilot_uniandes_co_bogota"))
+
 excl_str <- excl_reasons |>
   glue_data("{n} {reason}") |>
-  (\(x) glue_collapse(x, sep = ", ", last = " and "))()
+  (\(x) glue_collapse(x, sep = ", ", last = ", and "))()
 
 # Children partitioned by what happened to their assessments. Exclusions apply
 # to assessments, but some children were assessed twice, so the two units do not
@@ -295,7 +299,7 @@ overall_sex_counts <- mrot_trial_sex |>
   pivot_wider(names_from = sex, values_from = n)
 
 # per-site missingness of sex, for the demographic differences analysis. Counted
-# per assessment, the unit of the sex analyses and of Table S5 in the supplement.
+# per assessment, the unit of the sex analyses and of Table S5.1 in the supplement.
 sex_coverage <- mrot_rt_trial |>
   distinct(run_id, user_id, site_label) |>
   mutate(has_sex = user_id %in% (sex_data_cleaned |> filter(!is.na(sex)) |> pull(user_id))) |>
@@ -414,10 +418,10 @@ site_features <- tribble(
 #| label: cat-robustness
 
 # Adaptive administration could in principle bias the RT-angle relationship by
-# making angle exposure depend on ability. Two checks: (a) the run-level
-# association between accuracy and mean angle administered, by format;
-# (b) whether the angle slope itself differs by format. Computed here rather
-# than in _02 because the Methods text cites them before that file is included.
+# making angle exposure depend on ability. Check: the run-level association
+# between accuracy and mean angle administered, by format
+# (computed here because the Methods cite it before _02 is included). The test of
+# whether the angle slope differs by format is in _02 (cat_angle_int).
 cat_check <- mrot_rt_trial |>
   filter(is.finite(log_rt), trial_number != 1, !is.na(angle))
 
@@ -428,38 +432,6 @@ cat_angle_sel <- cat_check |>
   summarise(r = cor(acc, mean_angle, use = "pairwise.complete.obs"), .by = adaptive) |>
   mutate(adaptive = if_else(adaptive, "cat", "fixed")) |>
   deframe()
-
-cat_slope_diff <- lme4::lmer(
-    log_rt ~ angle_sc * adaptive + (1 + angle_sc | user_id),
-    data = cat_check |> filter(correct == 1) |>
-      mutate(angle_sc = (angle - mean(angle)) / 40),
-    REML = FALSE, control = lme4::lmerControl(optimizer = "bobyqa")) |>
-  summary() |> coef() |> _["angle_sc:adaptiveTRUE", ] |>
-  as.list() |> setNames(c("estimate", "std.error", "statistic"))
-
-# (c) the same check restricted to the three sites that used both formats.
-# uniandes-co-rural was wholly adaptive, so on the full sample format cannot be
-# separated from site at all, and any whole-sample contrast partly reports the
-# differing site composition of the two formats rather than an effect of format.
-cat_within_data <- cat_check |>
-  filter(correct == 1, site_label != "uniandes-co-rural") |>
-  mutate(angle_sc = (angle - mean(angle)) / 40,
-         adaptive = factor(adaptive),
-         site_label = factor(site_label))
-contrasts(cat_within_data$site_label) <- contr.sum(levels(cat_within_data$site_label))
-
-cat_slope_diff_within <- lme4::lmer(
-    log_rt ~ angle_sc * adaptive * site_label + (1 + angle_sc | user_id),
-    data = cat_within_data, REML = FALSE,
-    control = lme4::lmerControl(optimizer = "bobyqa")) |>
-  slopes(newdata = cat_within_data, re.form = NA, variables = "angle_sc",
-         by = "adaptive", hypothesis = difference ~ pairwise) |>
-  as_tibble() |> as.list()
-
-# spelled out, as APA style wants words for counts below 10
-cat_within_sites <- cat_within_data |> distinct(site_label) |> nrow() |>
-  (\(n) if (n < 10) c("one","two","three","four","five","six","seven",
-                     "eight","nine")[n] else as.character(n))()
 ```
 
 ```{r}
@@ -504,7 +476,7 @@ prior_sens <- read_rds(here("models/mrot_prior_sensitivity.rds"))
 
 # The sweep refits the N(1, 0.3) models at a tighter tolerance than 02, so its
 # BICs differ from Table 3 in the second decimal place. Take that block's BICs from
-# the 02 fits, so that Table S7's first block reproduces Table 3 exactly.
+# the 02 fits, so that Table S6.2's first block reproduces Table 3 exactly.
 bic_02 <- read_rds(here("models/mrot_anova.rds")) |>
   filter(model_set == "multigroup_dataset") |>
   transmute(itemtype = recode_values(itemtype, "2pl" ~ "2PL", "rasch" ~ "Rasch"),

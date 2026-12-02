@@ -1,6 +1,6 @@
 # Accuracy screens for the age gradient in angular sensitivity: one 2D angle
 # slope per assessment, averaged within age bands after excluding assessments
-# near chance. Used by the supplement (Tables S11 and S12) and by the paper's
+# near chance. Used by the supplement (Tables S10.1 and S10.2) and by the paper's
 # Discussion. Needs mrot_rt_trial, deg (angle unit) and min_trials in the
 # calling environment, and the tidyverse loaded.
 

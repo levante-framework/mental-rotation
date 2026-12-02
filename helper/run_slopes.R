@@ -1,4 +1,4 @@
-# One angle slope (log RT per 40 degrees) per assessment, as in Tables S11 and S12
+# One angle slope (log RT per 40 degrees) per assessment, as in Tables S10.1 and S10.2
 # of the supplement, for a given stimulus type. Assessments need at least
 # min_trials trials overall, and at least three distinct angles and eight
 # correct trials of that type, to support a slope. above_chance is the

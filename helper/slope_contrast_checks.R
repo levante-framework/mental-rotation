@@ -1,8 +1,9 @@
 # The 3D - 2D angle-slope contrast at the angles both stimulus types share,
 # under the paper's model and two checks: adding a random intercept for each
-# stimulus image, and restricting to adaptive (CAT) runs, where 3D items appear
-# throughout the session rather than only at the end. Shared by the Results
-# (_02_angle_sensitivity.qmd) and Table S8, so the two cannot disagree.
+# stimulus image, and restricting to adaptive (CAT) runs, because fixed-form runs
+# present every 3D item after the 2D items (checked 30 Nov 2026: all 406 fixed-form
+# runs with 3D trials). Shared by the Results
+# (_02_angle_sensitivity.qmd) and Table S7.1, so the two cannot disagree.
 #
 # lme_data is the RT model data built in _02 (and mirrored in the supplement),
 # which must carry item_original, the image id.

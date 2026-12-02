@@ -246,6 +246,12 @@ ability_sex_mod <- lmer(ability ~ age * sex * site_label +
                           (1 | user_id), data = mrot_df_sex)
 
 ability_sex_mod_stats <- model_performance(ability_sex_mod)
+
+# age slope of ability within each site (theta per year), for the Results
+age_site_slopes <- slopes(ability_sex_mod, variables = "age", by = "site_label") |>
+  as_tibble()
+stopifnot(nrow(age_site_slopes) == 4, all(age_site_slopes$p.value < .001))
+age_site_range <- sprintf("%.2f", range(age_site_slopes$estimate))
 ```
 
 ```{r}
@@ -273,7 +279,7 @@ ability_sex_preds <- avg_predictions(ability_sex_mod,
 
 sd_ability <- sd(mrot_df_sex$ability)
 # Residual SD after age x site: the scale for the per-site sex differences
-# (Table S10) and the overall bound (helper/sex_bounds.R), since the total SD
+# (Table S9.1) and the overall bound (helper/sex_bounds.R), since the total SD
 # includes site and age differences that a sex difference is not measured against.
 sd_ability_resid <- sd(resid(lm(ability ~ age * site_label, data = mrot_df_sex)))
 ability_comps <- comparisons(
@@ -298,7 +304,7 @@ ability_slope_diffs <- slopes(
   mutate(p.value = map_chr(p.value, fmt_p))
 
 # The claim that the sex null holds at every site needs testing rather than
-# asserting: the within-site contrasts are in the supplement (Table S10), and the
+# asserting: the within-site contrasts are in the supplement (Table S9.1), and the
 # sex-by-site interaction is tested directly here.
 
 # likelihood ratio test of the sex-by-site interaction (ML fits, as REML

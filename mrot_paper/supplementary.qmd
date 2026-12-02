@@ -21,12 +21,35 @@ format:
         \floatplacement{table}{H}
         % keeps short tables from splitting across a page break
         \usepackage{needspace}
+        % figures may float, but never out of their own section or subsection
+        \usepackage[section]{placeins}
+        \let\oldsubsection\subsection
+        \renewcommand{\subsection}{\FloatBarrier\oldsubsection}
+        % a heading near the foot of a page starts the next one (a section needs
+        % more room, as it may be followed directly by a subsection heading)
+        \usepackage{etoolbox}
+        \AtBeginDocument{%
+          \pretocmd{\section}{\Needspace{14\baselineskip}}{}{}%
+          \pretocmd{\subsection}{\Needspace{10\baselineskip}}{}{}}
+        % tables and figures numbered within sections (Table S4.1), and
+        % section headings printed as S1, S1.1 to match
+        \counterwithin{table}{section}
+        \counterwithin{figure}{section}
+        \makeatletter
+        \renewcommand{\@seccntformat}[1]{S\csname the#1\endcsname\quad}
+        \makeatother
+    number-sections: true
   docx: default
-# removes the space in "Table S 1" / "Figure S 1"
+# Sections are numbered S1, S1.1, ..., and tables and figures within them
+# (Table S4.1 is the first table in section S4), so each label says where it is.
+# The PDF numbers sections through LaTeX; Word gets the numbers from
+# s-sections.lua. s-labels.lua removes the space in "Table S 1.1".
 filters:
+  - s-sections.lua
   - path: s-labels.lua
     at: post-render
 crossref:
+  chapters: true
   fig-title: "Figure S"
   tbl-title: "Table S"
   title-delim: ":"
@@ -103,7 +126,7 @@ mrot_lme_data <- mrot_rt_trial |>
   ) |>
   select(site_label, user_id, run_id,  matches("age"), trial_number,
          item_group, stimulus, angle, angle_sc, rt_s, log_rt, adaptive, task,
-         item_original)  # image id, for the slope-contrast checks (Table S8)
+         item_original)  # image id, for the slope-contrast checks (Table S7.1)
 
 # effects code all factors
 
@@ -141,7 +164,7 @@ options(knitr.kable.NA = "--")
 
 ```{r}
 #| label: fig-mrot-example-items
-#| fig-cap: "Example items for 2D and 3D rotation."
+#| fig-cap: "**Example 2D and 3D items.**"
 #| out-width: "100%"
 #| fig-align: "center"
 
@@ -155,18 +178,11 @@ knitr::include_graphics(if (knitr::is_latex_output()) "images/mrot_item_examples
 
 # Sensitivity to the exclusion criteria
 
-The main analyses exclude assessments collected on an early build of the task,
-assessments with fewer than `r min_trials` trials, assessments from children outside the
-target age range of 5 to 13 years inclusive, and repeat assessments within `r min_gap_months` months of an
-earlier one (see Methods). To check that these choices do not drive the results,
-the whole pipeline (IRT calibration, invariance comparison, reliability, and the
-response time and ability models) was rerun keeping every assessment with a
-recorded age and an ability score. @tbl-exclusion-sensitivity compares the headline results. None
-changes in direction or significance.
+The main analyses exclude assessments from an early build of the task, assessments with fewer than `r min_trials` trials, assessments from children outside the 5--13-year age range, and repeat assessments within `r min_gap_months` months of an earlier one (see Methods). To check that these exclusions do not drive the results, we reran the whole pipeline (IRT calibration, invariance comparison, reliability, and the response time and ability models) on every assessment with a recorded age and an ability score. No headline result changes in direction or significance (@tbl-exclusion-sensitivity).
 
 ```{r}
 #| label: tbl-exclusion-sensitivity
-#| tbl-cap: "**Headline results with and without the exclusions.** The main analysis applies the exclusions described in the Methods. The second column reruns every analysis on all assessments with a recorded age and an ability score. Invariance results are under the LEVANTE slope prior. Sex differences in ability are in standard deviations of ability, with 95% confidence intervals."
+#| tbl-cap: "**Headline results with and without the exclusions.** The second column reruns every analysis on all assessments with a recorded age and an ability score. Invariance results are under the LEVANTE slope prior. Sex differences are in standard deviations of ability, with 95% confidence intervals."
 
 stopifnot(!is.null(excl_sens), setequal(excl_sens$exclusions, c("main", "relaxed")))
 
@@ -229,7 +245,13 @@ excl_tbl
 
 # from 06_dimensionality.qmd
 dimensionality <- read_rds(here("models/mrot_dimensionality.rds"))
-dim_cmp <- dimensionality$comparison
+# The testlet model (general + item factors) is fitted in 06_dimensionality.qmd
+# but not reported: the two-tier model asks its question (is the 3D factor an
+# artifact of repeated trials of the same item?) more directly. Deltas are
+# recomputed over the reported models.
+dim_cmp <- dimensionality$comparison |>
+  filter(model != "testlet") |>
+  mutate(dBIC = BIC - min(BIC), dAIC = AIC - min(AIC))
 dim_bic <- \(m) dim_cmp$BIC[dim_cmp$model == m]
 dim_bf <- dimensionality$bifactor
 dim_f2 <- fmt_r   # all bounded by 1 (r, ECV, omega, loadings): no leading zero
@@ -238,30 +260,29 @@ dim_n_items <- ncol(read_rds(here("models/mrot/multigroup_dataset/overlap_items/
 # the text's claims
 stopifnot(
   dim_bic("two_factor") < dim_bic("one_factor"),
-  dim_bic("testlet") > dim_bic("two_factor"),
+  dim_bic("two_tier") > dim_bic("two_factor"),
   dimensionality$r_two_tier > dimensionality$r_two_factor,
-  dim_bf$ecv > 0.70, dim_bf$omega_h > 0.80,
+  dim_bf$ecv > 0.70, dim_bf$omega_h > 0.80,   # "both values exceed conventional thresholds"
   dim_bf$loading_2d_general > dim_bf$loading_3d_general,
   dim_bf$loading_3d_specific > dim_bf$loading_3d_general
 )
 ```
 
-The IRT models in the main text assume a single latent factor, with the 3D items serving as harder items of the same kind as the 2D items. We tested this assumption by fitting five models to the `r dim_n_items` trials used in the invariance comparison, with the same priors and fixed guessing parameter as the main models (@tbl-dimensionality). These were a single-factor model, a model with correlated 2D and 3D factors, a bifactor model with a general factor and a factor specific to the 3D items, a testlet model with a general factor and a factor for each IRT item to capture dependence among its trials, and a two-tier model combining correlated 2D and 3D factors with the IRT item factors.
+The main IRT models assume a single latent ability, treating the 3D items as harder items of the same kind as the 2D items. We tested this assumption by fitting four models to the `r dim_n_items` trials in the invariance comparison, with the priors and fixed guessing parameter of the main models (@tbl-dimensionality). The single-factor model is the assumption itself, in which every trial depends on one ability. The two-factor model gives the 2D and 3D trials separate abilities and estimates the correlation between them, which would be close to 1 if they were the same. The bifactor model has a general factor on which every trial loads and a second factor specific to the 3D trials, and shows how much of performance the general factor accounts for. Each IRT item is presented as several trials, which may resemble each other for reasons unrelated to ability, such as the particular image. The two-tier model adds a factor for each IRT item to the two-factor model to absorb this resemblance, testing whether the 3D factor arises only because each of the three 3D items is presented many times.
 
-Two correlated factors fit better than one (ΔBIC = `r round(dim_bic("one_factor") - dim_bic("two_factor"))`), and the correlation between them was modest (*r* = `r dim_f2(dimensionality$r_two_factor)`, and `r dim_f2(dimensionality$r_two_tier)` after accounting for dependence among trials of the same item in the two-tier model; estimated separately by site, `r dim_f2(min(dimensionality$site_r$r))` to `r dim_f2(max(dimensionality$site_r$r))`). The testlet model fit considerably worse than the two-factor model (ΔBIC = `r round(dim_bic("testlet") - dim_bic("two_factor"))`), so the separate 3D factor is not explained by dependence among trials of the same item. In the bifactor model the general factor accounted for most of the common variance (explained common variance, ECV = `r dim_f2(dim_bf$ecv)`) and of the reliable variance in the total score ($\omega_h$ = `r dim_f2(dim_bf$omega_h)`; $\omega_h/\omega_{total}$ = `r dim_f2(dim_bf$omega_ratio)`), above conventional thresholds for treating a scale as essentially unidimensional [@rodriguez2016evaluating]. The general factor was, however, defined mainly by the 2D items (mean standardized loading `r dim_f2(dim_bf$loading_2d_general)`). The 3D items loaded more strongly on their specific factor (`r dim_f2(dim_bf$loading_3d_specific)`) than on the general factor (`r dim_f2(dim_bf$loading_3d_general)`), and only `r round(100 * dim_bf$ecv_3d_items)`% of their common variance was shared with it.
+Two correlated factors fit better than one (ΔBIC = `r round(dim_bic("one_factor") - dim_bic("two_factor"))`), with a modest correlation between them (*r* = `r dim_f2(dimensionality$r_two_factor)`, and `r dim_f2(min(dimensionality$site_r$r))` to `r dim_f2(max(dimensionality$site_r$r))` across sites). The two-tier model fit worse than the two-factor model by BIC (ΔBIC = `r round(dim_bic("two_tier") - dim_bic("two_factor"))`), and the correlation between its 2D and 3D factors stayed low (*r* = `r dim_f2(dimensionality$r_two_tier)`). The 3D factor therefore does not arise from dependence among trials of the same item.
 
-The task score can therefore be treated as essentially unidimensional, which supports using a single ability estimate in the main analyses. This does not establish that the 3D and 2D items measure the same ability. The 3D item set is small (three IRT items) and 3D items were presented only after the 2D items in fixed-form assessments, so these results cannot distinguish a partly distinct 3D ability from properties of this particular item set.
+In the bifactor model the 3D items loaded more strongly on their specific factor (`r dim_f2(dim_bf$loading_3d_specific)`) than on the general factor (`r dim_f2(dim_bf$loading_3d_general)`), and only `r round(100 * dim_bf$ecv_3d_items)`% of their common variance was shared with the general factor, which was defined largely by the 2D items (mean standardized loading `r dim_f2(dim_bf$loading_2d_general)`). Because there are only three 3D items, the general factor still accounted for most of the common variance across all items (explained common variance, ECV = `r dim_f2(dim_bf$ecv)`) and of the reliable variance in the total score ($\omega_h$ = `r dim_f2(dim_bf$omega_h)`, $\omega_h/\omega_{total}$ = `r dim_f2(dim_bf$omega_ratio)`). Both values exceed conventional thresholds for treating a scale as essentially unidimensional [@rodriguez2016evaluating]. The 3D items therefore measure something partly distinct, but the task score mainly reflects one ability, which supports using a single ability estimate in the main analyses. The 3D items were also presented after the 2D items in fixed-form assessments, so these results cannot tell whether the 3D-specific factor reflects a separate 3D ability or properties of these three items.
 
 ```{r}
 #| label: tbl-dimensionality
-#| tbl-cap: "**Dimensionality of the task.** Models fitted to the trials used in the invariance comparison, pooled across sites, with the priors and fixed guessing parameter of the main models. ΔBIC and ΔAIC are measured from the best model on each criterion. Item factors capture dependence among trials of the same IRT item."
+#| tbl-cap: "**Dimensionality of the task.** Models fitted to the trials in the invariance comparison, pooled across sites, with the priors and guessing parameter of the main models. ΔBIC and ΔAIC are relative to the best model on each criterion. Item factors capture dependence among trials of the same IRT item."
 
 dim_cmp |>
   mutate(model = recode_values(model,
            "one_factor" ~ "One factor",
            "two_factor" ~ "Two correlated factors (2D, 3D)",
            "bifactor" ~ "Bifactor: general + 3D-specific",
-           "testlet" ~ "Testlet: general + item factors",
            "two_tier" ~ "Two-tier: 2D, 3D + item factors"),
          across(c(BIC, AIC), \(x) sprintf("%.0f", x)),
          across(c(dBIC, dAIC), \(x) sprintf("%.1f", x))) |>
@@ -329,6 +350,7 @@ grid_item  <- item_slopes(pred_grid_supp)
 fixed_item <- item_slopes(at_mean_age)
 
 sl  <- \(tbl, g) sprintf("%.3f", tbl$estimate[tbl$item_group == g])
+sl2 <- \(tbl, g) sprintf("%.2f", tbl$estimate[tbl$item_group == g])
 age_share_pct <- round(100 * abs(item_contrast(at_mean_age)$estimate) /
                          abs(item_contrast(pred_grid_supp)$estimate))
 fixed_ctr <- item_contrast(at_mean_age)
@@ -377,15 +399,21 @@ mp_dir <- mirror_pairs |>
             both_reliable = all(reliable),
             mean_pct = mean(abs(pct)), .by = disparity)
 mp_at <- \(d) mp_dir |> filter(disparity == d)
+# The text says there are four angle pairs per 2D stimulus, that only the
+# 160/200 pair deviates in the same direction for both stimuli, and that 200 is
+# the slower side of that pair.
+stopifnot(all(table(mirror_pairs$stimulus) == 4),
+          sum(mp_dir$consistent) == 1, mp_at(160)$consistent,
+          all(mirror_pairs$pct[mirror_pairs$disparity == 160] > 0))
 ```
 
-The primary analyses model angular disparity as the shortest path to upright, capped at 180°, so a 320° rotation is treated as a 40° disparity. @fig-full-angle tests this assumption by plotting response time across the full 0--360° range. The 2D stimuli, presented in both rotational directions, show the inverted-U about 180° that the recoding predicts, peaking at 200° (180° was not administered) and returning to roughly their 40° level by 320°. The recoding holds only approximately. Of the `r mp_n` pairs of rotations that map to the same disparity, `r mp_reliable` differ by more than their 95% confidence intervals allow, but only the 160°/200° pair does so in the same direction for both stimuli, with responses above 180° slower by around `r round(mp_at(160)$mean_pct)`%, which suggests that the function peaks slightly above 180°. The 3D figures were supplied only at 240°, 280°, and 320°, so this check is restricted to the 2D stimuli.
+The main analyses take angular disparity as the shortest path to upright, capped at 180°, so a 320° rotation counts as a 40° disparity. @fig-full-angle tests this by plotting response time across the full 0--360° range. The main analyses also treat the angle effect as linear over 20°--160°. This is an approximation, because response times rise more steeply above 120°. The 2D stimuli, presented in both directions, show the inverted-U about 180° that the recoding predicts, peaking at 200° (180° was not administered) and returning to roughly their 40° level by 320°. If the recoding were exact, two rotations that map to the same disparity, such as 160° and 200°, would produce the same response time. For `r mp_reliable` of the `r mp_n` such pairs (four angle pairs for each 2D stimulus), the two response times differed reliably, but the direction of the difference was the same for both stimuli only for 160° and 200°. Responses at 200° were about `r round(mp_at(160)$mean_pct)`% slower than at 160°, which suggests that response time peaks slightly above 180°. The 3D figures were supplied only at 240°, 280°, and 320°, so the check is restricted to the 2D stimuli.
 
 ```{r}
 #| label: fig-full-angle
-#| fig-cap: "Response time by full rotation angle, before shortest-path recoding. Points are geometric means of participant-level mean log response times; ribbons are 95% confidence intervals. Correct responses only, excluding each assessment's first trial; adaptive and fixed-form assessments are pooled. The y-axis is log-scaled, so a constant multiplicative difference appears as a constant vertical distance. 2D stimuli were presented in both rotational directions and show the expected inverted-U about 180°; the available 3D stimuli were supplied only at rotations greater than 180°, so only the descending limb is observed for them."
+#| fig-cap: "**Response time by full rotation angle, before shortest-path recoding.** Points are geometric means of participant-level mean log response times from correct trials, excluding each assessment's first trial, with 95% confidence intervals. The y-axis is log-scaled. 3D stimuli were supplied only at rotations above 180°."
 #| fig-width: 7
-#| fig-height: 4.5
+#| fig-height: 2.8
 
 stim_labs <- c(duck = "2D (duck)", rabbit = "2D (rabbit)", shape = "3D")
 
@@ -468,11 +496,13 @@ aic_log_on_raw <- -2 * (as.numeric(logLik(full_mod_supp)) - sum(mrot_lme_data$lo
 aic_gap <- round(AIC(m_raw_supp) - aic_log_on_raw)
 ```
 
-Response times are modeled on a log scale throughout, so the angle slopes in the main text are multiplicative costs, a constant percentage increase per 40°, whereas the classic chronometric result [@shepard1971mental] is additive, a constant increment per degree. @tbl-scale-compare gives the angle slope from the main-text model and from the same specification fitted to untransformed response times. The two agree on direction and on the ordering of sites and age groups, except that uniandes-co-rural and western-ca exchange rank. On both scales, slopes increase with age. The 2D and 3D items have almost identical multiplicative costs but additive costs that differ by a factor of two, because the same proportional cost is applied to a 3D baseline that is 2.28 times higher. In the units used by Shepard and Metzler [-@shepard1971mental], the estimates correspond to `r rate_of("mrot")`° per second overall, `r rate_of("2d")`° per second for the 2D stimuli and `r rate_of("3d")`° per second for the 3D stimuli, against roughly 60° per second for their adult participants rotating three-dimensional block figures. These rates are not directly comparable with the original, which used different stimuli, a different response format, and adult participants. The log scale fits these data better. A Box-Cox analysis returns $\lambda$ = `r sprintf("%.2f", bc_lambda)` (95% CI [`r sprintf("%.2f", bc_ci[1])`, `r sprintf("%.2f", bc_ci[2])`]), excluding the untransformed scale ($\lambda$ = 1), and with a Jacobian correction, needed to compare likelihoods on different response scales, the log-scale model is favored by `r format(aic_gap, big.mark = ",")` AIC units. These comparisons concern the adequacy of the statistical model, not whether mental rotation itself proceeds multiplicatively, and $\lambda$ was estimated from a fixed-effects simplification, as the Box-Cox routine does not accommodate random effects.
+Response times are modeled on a log scale throughout, so the angle slopes in the main text are multiplicative costs (a constant percentage increase per 40°), whereas the classic result of Shepard and Metzler [-@shepard1971mental] is additive (a constant increment per degree). @tbl-scale-compare gives the angle slope from the main-text model and from the same specification fitted to untransformed response times. On both scales slopes increase with age, and sites and age groups fall in the same order, except that uniandes-co-rural and western-ca exchange rank. The 2D and 3D items have almost identical multiplicative costs but additive costs that differ by a factor of two, because the 3D baseline is 2.28 times higher. The estimates correspond to `r rate_of("mrot")`° per second overall, `r rate_of("2d")`° per second for 2D and `r rate_of("3d")`° per second for 3D stimuli, against roughly 60° per second for the adults of Shepard and Metzler [-@shepard1971mental], whose stimuli and response format also differed.
+
+The log scale fits these data better. A Box-Cox analysis returns $\lambda$ = `r sprintf("%.2f", bc_lambda)` (95% CI [`r sprintf("%.2f", bc_ci[1])`, `r sprintf("%.2f", bc_ci[2])`]), excluding the untransformed scale ($\lambda$ = 1). With the Jacobian correction needed to compare likelihoods across response scales, the log-scale model is favored by `r format(aic_gap, big.mark = ",")` AIC units. $\lambda$ was estimated from a fixed-effects simplification, because the Box-Cox routine does not permit random effects. These comparisons concern the fit of the statistical model, not whether mental rotation itself proceeds multiplicatively.
 
 ```{r}
 #| label: tbl-scale-compare
-#| tbl-cap: "Angle slope under the two response-time scales, from the same model specification. The log column gives the multiplicative cost (percentage increase in response time per 40° of rotation); the additive column gives the equivalent rate in milliseconds per degree, the unit used in the chronometric literature. Both are average marginal effects over the observed trials."
+#| tbl-cap: "**Angle slope on the log and additive response-time scales.** Average marginal effects over the observed trials, from the same model specification. Milliseconds per degree is the unit used by Shepard and Metzler [-@shepard1971mental] and later mental rotation studies."
 
 scale_compare |>
   left_join(scale_rates |> mutate(rate = sprintf("%.0f", rate)),
@@ -488,17 +518,15 @@ scale_compare |>
 
 ## Prediction weighting: observed data versus a balanced grid
 
-Angle slopes in the main text are average marginal effects computed over the administered trials. They therefore estimate the angle effect for the average trial in this study. A balanced grid instead estimates the effect for a hypothetical population with equal numbers of observations in each site × age × item-type cell.
+The main text reports angle slopes averaged over the administered trials, which weights each site × age × item-type cell by its number of trials. A balanced grid instead weights all cells equally (@tbl-weight-compare). Weighting matters most for 3D items, whose slope is `r sl2(obs_item, "3d")` averaged over observed trials and `r sl2(grid_item, "3d")` on a balanced grid, compared with `r sl2(obs_item, "2d")` and `r sl2(grid_item, "2d")` for 2D items. The angle effect is clearly present under either scheme, but the 3D slope is less precisely estimated than the 2D slope. The largest cell contains more than 20 times as many trials as the smallest. The sparsest cells are all 3D cells, and the two sparsest come from the youngest children. A balanced grid gives the sparsest cell (183 trials from 40 children) about eight times the weight it has in the observed data. The balanced-grid 3D estimate therefore depends heavily on model predictions in the cells where the four-way interaction of angle, stimulus type, site, and age is least well identified. Equal weighting also gives the youngest children, who contributed few 3D trials, as much weight as older children, and because younger children have flatter slopes, this lowers the 3D estimate. Holding age at the sample mean removes approximately `r age_share_pct`% of the difference between schemes (2D = `r sl(fixed_item, "2d")`, 3D = `r sl(fixed_item, "3d")`; contrast = `r sprintf("%.3f", fixed_ctr$estimate)`, *p* `r fmt_p(fixed_ctr$p.value)`), and the weight on sparse cells accounts for the remainder. Observed-trial averaging was chosen after computing both sets of estimates.
 
-Cell sizes are substantially unbalanced, with the largest containing more than 20 times as many trials as the smallest. The sparsest cells all contain 3D items, with the two sparsest comprising 3D items administered to the youngest children. Observed-data averaging weights each cell in proportion to its trial count, whereas a balanced grid weights all cells equally. Thus, compared with observed-data averaging, a balanced grid gives the sparsest cell approximately eight times as much weight and the largest approximately one third as much. Equal weighting also shifts the age composition toward younger children more strongly for 3D than for 2D items. Because the multiplicative angle slope increases with age, this shift affects the 3D estimate more than the 2D estimate. @tbl-weight-compare reports the angle slopes under both weighting schemes.
-
-## Angle slopes under each weighting scheme
-
-The main text reports slopes averaged over the observed trials, a choice made after computing both sets of estimates. A balanced grid most strongly upweights cells containing 3D items administered to the youngest children, where the model's four-way interaction between angle, stimulus type, site, and age is least well identified. The sparsest cell contains 183 trials from 40 children. The balanced-grid 3D estimate therefore relies substantially on model-based predictions in cells with limited supporting data. Holding age at the sample mean accounts for approximately `r age_share_pct`% of the difference between schemes (2D = `r sl(fixed_item, "2d")`, 3D = `r sl(fixed_item, "3d")`; contrast = `r sprintf("%.3f", fixed_ctr$estimate)`, *p* `r fmt_p(fixed_ctr$p.value)`), and equal weighting of the sparse cells accounts for the remainder.
+```{=latex}
+\needspace{20\baselineskip}
+```
 
 ```{r}
 #| label: tbl-weight-compare
-#| tbl-cap: "Marginal angle slopes from the same fitted model, averaged over the observed trials and over a balanced grid of cells. Slopes are on the log response time scale, so a value of 0.14 corresponds to approximately 15% longer response times per 40° of rotation. The final column is the grid estimate minus the observed estimate."
+#| tbl-cap: "**Angle slopes averaged over the observed trials and over a balanced grid.** Slopes are in log response time per 40°, from the same fitted model. The final column is the grid estimate minus the observed estimate."
 
 weight_compare |>
   mutate(
@@ -515,6 +543,57 @@ weight_compare |>
     booktabs = TRUE, linesep = "", align = c("l", "l", "r", "r", "r")
   )
 ```
+
+## Accuracy and angular disparity
+
+```{r}
+#| label: supp-angle-accuracy
+#| cache: true
+
+# Refits acc_mod from _02_angle_sensitivity.qmd (chunk angle-accuracy) with the
+# same data and specification, so this section and the main text's sentence
+# report the same model. Cached because the fit takes a minute or more; delete
+# the supplementary cache after changing the data.
+mrot_acc_data <- mrot_rt_trial |>
+  filter(trial_number != 1, !is.na(angle)) |>
+  mutate(item_group = factor(item_group),
+         site_label = factor(site_label),
+         angle_sc   = (angle - mean(angle)) / deg,
+         age_sc     = (age - mean(age)) / yrs,
+         task       = "mrot")
+contrasts(mrot_acc_data$item_group) <- contr.sum(levels(mrot_acc_data$item_group))
+contrasts(mrot_acc_data$site_label) <- contr.sum(levels(mrot_acc_data$site_label))
+
+acc_mod <- glmer(correct ~ angle_sc * item_group + site_label + age_sc + (1 | user_id),
+                 data = mrot_acc_data, family = binomial,
+                 control = glmerControl(optimizer = "bobyqa",
+                                        optCtrl = list(maxfun = 2e5)))
+
+# probability scale, percentage points per 40 degrees
+acc_slope <- \(pred) avg_slopes(acc_mod, newdata = mrot_acc_data, re.form = NA,
+                               variables = "angle_sc", by = pred) |>
+  as_tibble() |> rename(value = !!pred) |>
+  mutate(pp = 100 * estimate, pp_se = 100 * std.error)
+acc_slopes <- bind_rows(acc_slope("task"), acc_slope("item_group"))
+```
+
+```{r}
+#| label: supp-angle-accuracy-text
+
+acc_row <- \(v) acc_slopes |> filter(value == v)
+acc_pp  <- \(v) sprintf("%.1f", abs(acc_row(v)$pp))
+acc_se  <- \(v) sprintf("%.1f", acc_row(v)$pp_se)
+# observed accuracy at the ends of the 2D range
+acc_obs <- \(a) mrot_acc_data |> filter(item_group == "2d", angle == a) |>
+  summarise(acc = mean(correct)) |> pull(acc)
+acc_n <- list(trials = format(nrow(mrot_acc_data), big.mark = ","),
+              runs = format(n_distinct(mrot_acc_data$run_id), big.mark = ","))
+# the text says accuracy fell for both item types, by a similar amount
+stopifnot(all(acc_slopes$pp < 0), all(acc_slopes$p.value < .001),
+          abs(acc_row("2d")$pp - acc_row("3d")$pp) < 1)
+```
+
+Accuracy was modeled with a logistic mixed-effects model predicting correct responses from angle, item type, and their interaction, with site and age as covariates and participant-level random intercepts. The model was fit to `r acc_n$trials` trials from `r acc_n$runs` assessments, including incorrect responses and excluding each assessment's first trial. Slopes are average marginal effects, in percentage points per 40°. Accuracy fell by `r acc_pp("mrot")` points per 40° (SE = `r acc_se("mrot")`, *p* < .001), by a similar amount for 2D items (`r acc_pp("2d")` points, SE = `r acc_se("2d")`) and 3D items (`r acc_pp("3d")` points, SE = `r acc_se("3d")`). For 2D items, which were administered across the full 20°--160° range, observed accuracy fell from `r sprintf("%.0f", 100 * acc_obs(20))`% at 20° to `r sprintf("%.0f", 100 * acc_obs(160))`% at 160°.
 
 # Coverage of the sex subsample
 
@@ -546,13 +625,11 @@ sex_cov_slope_full <- sex_cov_slope(mrot_lme_data)
 sex_cov_slope_sub  <- sex_cov_slope(sex_cov_sub_data)
 ```
 
-Sex was not recorded for every child, so the analyses in the third research question rest on a subset of the assessments used elsewhere. Coverage is uneven across sites, as @tbl-sex-coverage shows, and the subsample consequently over-represents the two Colombian sites, which supply `r sprintf("%.0f", sex_cov_co_sub)`% of its assessments against `r sprintf("%.0f", sex_cov_co_full)`% of the full sample. Age composition is almost unchanged.
-
-Because angular sensitivity differs across sites, that shift could in principle bias the angle slopes estimated on the subsample. Holding the fitted model fixed and averaging its marginal angle slope first over all trials and then over the subsample alone gives `r sprintf("%.3f", sex_cov_slope_full)` and `r sprintf("%.3f", sex_cov_slope_sub)` respectively, a difference well inside one standard error. The angle slope reported in the sex models differs slightly from the one in Table 4 of the main text for a different reason, namely that those models add sex to the interaction structure, not because of who is in the subsample.
+Sex was not recorded for every child, so the sex analyses use only a subset of the assessments analyzed elsewhere. Because coverage is uneven across sites (@tbl-sex-coverage), the two Colombian sites supply `r sprintf("%.0f", sex_cov_co_sub)`% of the subsample's assessments against `r sprintf("%.0f", sex_cov_co_full)`% of the full sample. Age composition is almost unchanged. Because angular sensitivity differs across sites, this shift could bias angle slopes estimated on the subsample. Averaging the marginal angle slope of the same fitted model over all trials and over the subsample alone gives `r sprintf("%.3f", sex_cov_slope_full)` and `r sprintf("%.3f", sex_cov_slope_sub)`, a difference well inside one standard error. The angle slope in the sex models differs slightly from Table 4 of the main text because those models add sex to the interaction structure.
 
 ```{r}
 #| label: tbl-sex-coverage
-#| tbl-cap: "**Availability of sex data by site.** Assessments are those entering the angular sensitivity analysis; the final column is the percentage of them for which sex was recorded."
+#| tbl-cap: "**Availability of sex data by site.** Assessments entering the angular sensitivity analysis, and the percentage with recorded sex."
 
 sex_coverage |>
   mutate(coverage = sprintf("%.1f%%", coverage)) |>
@@ -578,13 +655,19 @@ ability_mod_supp <- lmer(ability ~ age * sex * site_label + (1 | user_id),
                          data = mrot_df_sex_supp)
 ```
 
+<!-- S6 opens with a tall figure, so in the PDF its heading needs room for the
+figure below it, or the heading is left at the foot of a page -->
+```{=latex}
+\Needspace{0.5\textheight}
+```
+
 # Item response theory models
 
 ## Item information curves
 
 ```{r}
 #| label: fig-item-info
-#| fig-cap: "**Item information curves (IICs) from the 2PL scalar invariant IRT model.** Each line represents an individual item's information as a function of ability ($\\theta$), grouped by item type (2D/3D) and stimulus (duck/rabbit/shape), and colored by rotation angle. Higher rotation angle items are both more difficult (IICs shifted further right) and more highly discriminating (IICs taller and narrower). Compared to 2D items, 3D items are more difficult and less discriminating."
+#| fig-cap: "**Item information curves from the 2PL scalar invariance model.** Each line is one item, colored by rotation angle. Items at larger angles are more difficult (curves further right) and more discriminating (taller and narrower). 3D items are more difficult and less discriminating than 2D items."
 #| fig-width: 8
 #| fig-height: 3.5
 
@@ -605,6 +688,14 @@ p_info_2pl <- ggplot(info_2pl_scalar, aes(x = theta, y = info)) +
   theme(legend.position = "bottom")
 p_info_2pl
 ```
+
+<!-- S6.2 holds only two tall figures, which cannot fit below the heading on
+the page S6.1 ends on, so in the PDF the subsection starts a new page -->
+```{=latex}
+\clearpage
+```
+
+## Item parameters across sites
 
 ```{r coef-scatter}
 # load configural parameters
@@ -653,7 +744,7 @@ site_pairs <- expand_grid(s1 = 1:4, s2 = 1:4) |>
 
 ```{r}
 #| label: fig-item-diff
-#| fig-cap: "**Item difficulty parameters across sites (configural model).** Points represent individual items; close alignment along the diagonal indicates that item difficulty parameters are consistent across sites."
+#| fig-cap: "**Item difficulty across sites (configural model).** Each point is an item. Points near the diagonal have similar difficulty at both sites."
 #| fig-width: 12
 #| fig-height: 8
 #| out-width: "80%"
@@ -666,7 +757,7 @@ wrap_plots(pair_plots_d)
 
 ```{r}
 #| label: fig-item-disc
-#| fig-cap: "**Item discrimination parameters across sites (configural model).** Points represent individual items; close alignment along the diagonal indicates that item discrimination parameters are consistent across sites. Alignment is closer for the 2D items than the 3D items, whose discriminations are estimated from three rotations only and vary more across sites."
+#| fig-cap: "**Item discrimination across sites (configural model).** Each point is an item. Points near the diagonal have similar discrimination at both sites. The 3D items, estimated from three rotations only, vary more across sites than the 2D items."
 #| fig-width: 12
 #| fig-height: 8
 #| out-width: "80%"
@@ -679,13 +770,13 @@ wrap_plots(pair_plots_a)
 
 ## Marginal reliability and the latent scale
 
-Reliability is the share of the variation in scores between children that reflects differences in ability. Both model types measure the same children on the same items, yet `mirt::marginal_rxx` returns `r rxx_rng[["2pl"]]$default` for the 2PL model and `r rxx_rng[["rasch"]]$default` for the Rasch model. This gap arises because the Rasch model fixes every discrimination at 1, so its latent variance rises to around 6 to absorb the spread of performance that the 2PL model captures with discriminations averaging `r sprintf("%.1f", a_mean_2pl)` and latent variances of `r sprintf("%.2f", var_rng_2pl[1])` to `r sprintf("%.2f", var_rng_2pl[2])`. With conditional error variance $1/I(\theta)$ and latent variance $v$, marginal reliability is $vI(\theta) / (vI(\theta) + 1)$, but `marginal_rxx` integrates $I(\theta) / (I(\theta) + v)$, which coincides with it only when $v = 1$. Supplying `mean` and `sd` to `marginal_rxx` does not correct this, because these arguments change only the distribution over which it integrates. @tbl-rxx reports both computations with the fitted latent variance, together with empirical reliabilities from the EAP scores, which make no distributional assumption. The default and corrected values agree to three decimal places for exactly the groups whose variance is 1. On the corrected and empirical figures, the two model types are comparable and the four sites are close together. Under `marginal_rxx` the sites appear to range from `r rxx_default_ends$lo` at `r rxx_default_ends$lo_site` to `r rxx_default_ends$hi` at `r rxx_default_ends$hi_site`, but this ordering only reflects their latent variances, which are measured relative to the reference group.
+Reliability is the share of the variation in scores between children that reflects differences in ability. The mirt function `marginal_rxx` gives `r rxx_rng[["2pl"]]$default` for the 2PL model and only `r rxx_rng[["rasch"]]$default` for the Rasch model, but these values cannot be compared across sites or models. The function's formula is correct only when the variance of ability is 1. In the multigroup models, the variance is fixed at 1 only at the reference site and is estimated at the others, at `r sprintf("%.2f", var_rng_2pl[1])` to `r sprintf("%.2f", var_rng_2pl[2])` for the 2PL model and around 6 for the Rasch model. The Rasch variance is larger because that model fixes every discrimination at 1, so the spread of performance that the 2PL model captures through its discriminations (mean `r sprintf("%.1f", a_mean_2pl)`) appears in the variance instead. @tbl-rxx therefore also reports reliability computed with each site's estimated variance, and empirical reliability from the EAP scores, which makes no assumption about the distribution of ability.^[With conditional error variance $1/I(\theta)$ and latent variance $v$, marginal reliability is $vI(\theta) / (vI(\theta) + 1)$, whereas `marginal_rxx` integrates $I(\theta) / (I(\theta) + v)$. The two coincide only when $v = 1$, and they agree to three decimal places for exactly the groups whose variance is 1. The function's `mean` and `sd` arguments do not correct this, because they change only the distribution integrated over.] On these figures, the two models give similar reliability, and the four sites are close together. The apparent range across sites under `marginal_rxx`, from `r rxx_default_ends$lo` at `r rxx_default_ends$lo_site` to `r rxx_default_ends$hi` at `r rxx_default_ends$hi_site`, reflects only their estimated variances.
 
 \needspace{14\baselineskip}
 
 ```{r}
 #| label: tbl-rxx
-#| tbl-cap: "**Marginal reliability by site and model type.** `marginal_rxx` is the value returned by that function's default. Fitted evaluates the same quantity against each group's estimated latent distribution. Empirical is computed from the EAP scores. Values are from the scalar 2PL and Rasch models, each extended to all 81 trials as described in the main text."
+#| tbl-cap: "**Marginal reliability by site and model.** `marginal_rxx` is that function's default value. Fitted evaluates it against each group's estimated latent distribution, and Empirical is computed from the EAP scores. Scalar 2PL and Rasch models, each extended to all 81 trials as described in the main text."
 
 site_rxx |>
   mutate(itemtype = itemtype |> fct_recode("Rasch" = "rasch", "2PL" = "2pl")) |>
@@ -702,31 +793,15 @@ site_rxx |>
 
 ## Sensitivity of the invariance comparison to the slope prior
 
-The multigroup models reported in the main text are maximum a posteriori fits
-under a slope prior of N(1, 0.3) and a difficulty prior of N(0, 3), the
-priors applied across all LEVANTE tasks. Because the slope prior shrinks item
-discriminations toward equality, it contributes to the comparison among
-invariance models, by an amount that depends on the strength of the prior chosen. @tbl-prior-sensitivity refits the same five models across
-a range of slope priors, from the LEVANTE N(1, 0.3) through to no prior at
-all.
+The multigroup models in the main text are maximum a posteriori fits under the slope prior N(1, 0.3) and difficulty prior N(0, 3) applied across all LEVANTE tasks. Because the slope prior shrinks discriminations toward equality, it contributes to the comparison among invariance models, by an amount that depends on its strength. @tbl-prior-sensitivity refits the same five models under slope priors ranging from N(1, 0.3) to none.
 
-The configural model, in which every item
-parameter is free to vary by site, is rejected under every specification, by
-between `r configural_dbic$lo` and `r configural_dbic$hi` BIC points. The choice between the metric and scalar models
-is less stable. Scalar is preferred only under the LEVANTE prior, and
-metric under every looser prior and with no prior, by `r metric_gap$lo` to
-`r metric_gap$hi` BIC points. The evidence that discriminations are shared across sites is therefore strong, whereas the
-additional scalar constraint on difficulties depends on the choice of prior.
+The configural model, in which every item parameter varies by site, is rejected under every prior, by `r configural_dbic$lo` to `r configural_dbic$hi` BIC points. The choice between the metric and scalar models is less stable. Scalar is preferred only under the LEVANTE prior, and metric under every looser prior and with no prior, by `r metric_gap$lo` to `r metric_gap$hi` BIC points. The evidence that discriminations are shared across sites is therefore strong, whereas the scalar constraint on difficulties depends on the prior.
 
-Refitting across priors also shows why some prior is needed. As the prior weakens, the largest
-estimated discrimination in the configural model rises from `r sprintf("%.2f", first(configural_amax))` to `r sprintf("%.2f", last(configural_amax))`,
-reflecting item-by-site cells with too few responses to identify a slope. The
-Rasch models are unaffected by the slope prior, since they fix every discrimination at 1.
-Their BICs change slightly only in the final block, where the difficulty prior is also removed.
+However, some prior is needed. As the prior weakens, the largest discrimination in the configural model rises from `r sprintf("%.2f", first(configural_amax))` to `r sprintf("%.2f", last(configural_amax))`, because some item-by-site cells have too few responses to identify a slope. The Rasch models fix every discrimination at 1, so the slope prior does not affect them. Their BICs change slightly only in the final block, where the difficulty prior is also removed.
 
 ```{r}
 #| label: tbl-prior-sensitivity
-#| tbl-cap: "**Invariance model comparison across slope priors.** Each block refits the five multigroup models under a different prior on item discriminations, holding the difficulty prior at N(0, 3), except in the final block, which removes both priors. ΔBIC is measured from the best-fitting model within each block, shown in bold. 'Max a' is the largest estimated discrimination in that model, included because weak priors leave some item-by-site slopes poorly identified. The first block reproduces Table 3 of the main text."
+#| tbl-cap: "**Invariance model comparison across slope priors.** Each block refits the five multigroup models under a different prior on item discriminations, with the difficulty prior held at N(0, 3). The final block removes both priors. ΔBIC is relative to the best model in each block, shown in bold. Max *a* is the largest estimated discrimination. The first block reproduces Table 3 of the main text."
 
 # prior_sens comes from _00_data_prep.qmd, with the N(1, 0.3) block taken from the
 # Table 3 fits
@@ -791,11 +866,20 @@ prior_tbl
 # 3D versus 2D angle slopes
 
 ```{r}
+#| label: slope-contrast-checks
+
+source(here("helper", "slope_contrast_checks.R"))
+scc <- slope_contrast_checks(mrot_lme_data, deg = deg)
+full_range_ctr <- item_contrast(mrot_lme_data)   # same model as the main text, all angles
+```
+
+Over each item type's full range of angles, the 3D and 2D slopes are similar (Δ*b* = `r fmt_3(full_range_ctr$estimate)`, SE = `r fmt_3(full_range_ctr$std.error)`, *p* `r fmt_p(full_range_ctr$p.value)`), but the ranges differ because 3D items were not administered at 160°. The 120°--160° segment, where response times rise most steeply, raises the 2D slope from `r sprintf("%.2f", scc$slope_2d[scc$check == "main"])` at the shared angles (@tbl-slope-contrast-checks) to `r sl2(obs_item, "2d")`, and 3D items have no equivalent segment. Both contrasts appear in Table 4 of the main text. The 3D slope also depends more than the 2D slope on how trials are weighted, so it is less precisely estimated (Section S4.3).
+
+```{r}
 #| label: tbl-slope-contrast-checks
 #| tbl-cap: "**3D vs. 2D angle slopes at shared angles.** Slopes are in log response time per 40° of rotation."
 
-source(here("helper", "slope_contrast_checks.R"))
-slope_contrast_checks(mrot_lme_data, deg = deg) |>
+scc |>
   mutate(check = recode_values(check,
            "main" ~ "Main model",
            "image" ~ "+ image random intercept",
@@ -815,7 +899,7 @@ slope_contrast_checks(mrot_lme_data, deg = deg) |>
 
 ```{r}
 #| label: tbl-sex-age-bound
-#| tbl-cap: "**Sex difference in ability by age band.** Differences (male − female) in units of $\\theta$ and in residual standard deviations after age × site, with 95% confidence intervals. The last column also corrects for the reliability of the EAP scores."
+#| tbl-cap: "**Sex difference in ability by age band.** Male minus female, in units of $\\theta$ and in residual standard deviations after age × site, with 95% confidence intervals. The last column also corrects for the reliability of the EAP scores."
 
 source(here("helper", "sex_bounds.R"))
 sex_rel_supp <- mean(site_rxx$rxx_empirical[site_rxx$itemtype == "2pl"])
@@ -840,7 +924,7 @@ bind_rows(sex_bounds_supp$by_age |> mutate(group = as.character(group)),
 
 ```{r}
 #| label: tbl-sex-by-site
-#| tbl-cap: "**Sex differences in mental rotation ability within each site.** Estimates are male minus female, expressed in standard deviations of ability after removing differences between sites and ages, with 95% confidence intervals. Negative values favor girls."
+#| tbl-cap: "**Sex difference in ability by site.** Male minus female, in standard deviations of ability after removing site and age differences, with 95% confidence intervals. Negative values favor girls."
 
 # as ability_sex_by_site in _03_sex_diffs.qmd, from the same model refitted above
 sd_ability_resid_supp <- sd(resid(lm(ability ~ age * site_label, data = mrot_df_sex_supp)))
@@ -865,18 +949,6 @@ comparisons(ability_mod_supp, newdata = mrot_df_sex_supp, re.form = NA,
 
 source(here("helper", "accuracy_screens.R"))
 
-# Quantitative check on the random-responding account. If low accuracy flattens
-# slopes purely because some correct trials are lucky guesses, the attenuation
-# should follow (2a - 1) / a, which is steep near chance and flat near ceiling.
-acc_bin_tbl <- guess_run_slopes |>
-  mutate(b = cut(acc, c(0.4, 0.6, 0.7, 0.8, 0.9, 1.0), right = FALSE)) |>
-  filter(!is.na(b)) |>
-  summarise(n = dplyr::n(), a = mean(acc), obs = mean(slope),
-            se = sd(slope) / sqrt(dplyr::n()), .by = b) |>
-  arrange(a) |>
-  mutate(atten = (2 * a - 1) / a,
-         pred = atten * last(obs) / last(atten))
-
 # The site-by-age cells are the smallest in the supplement, so this table uses
 # the binomial screen, which retains more assessments than the flat cut-off for
 # the same conclusion. The flat cut-offs remain in @tbl-guess-age.
@@ -896,31 +968,34 @@ guess_by_site <- bind_rows(
 ) |>
   mutate(thresh = factor(thresh, levels = c("all assessments", guess_site_screen)))
 
-# The 3D sentence: counts of young Colombian assessments with a 3D slope, and a
-# clearly positive 3D slope at every site from age 8, with or without the screen.
-young_3d <- guess_by_site |>
-  filter(stimulus == "3D", age_group == levels(age_group)[1],
-         site_label %in% c("uniandes-co-bogota", "uniandes-co-rural")) |>
-  arrange(thresh, n)
-young_3d_n <- \(screen) glue_collapse(young_3d$n[young_3d$thresh == screen], " and ")
-stopifnot(all(guess_by_site |>
-                filter(stimulus == "3D", age_group != levels(age_group)[1]) |>
-                mutate(lo = m - 1.96 * se) |> pull(lo) > 0))
+# The text says the screened 2D slope is clearly positive in every site-by-age
+# cell, and that the unscreened 2D slopes of the youngest children at the two
+# Colombian sites do not differ from zero.
+guess_site_2d <- guess_by_site |>
+  filter(stimulus == "2D") |>
+  mutate(lo = m - 1.96 * se, hi = m + 1.96 * se,
+         young_co = age_group == levels(age_group)[1] &
+           site_label %in% c("uniandes-co-bogota", "uniandes-co-rural"))
+stopifnot(all(guess_site_2d$lo[guess_site_2d$thresh == guess_site_screen] > 0),
+          with(filter(guess_site_2d, thresh == "all assessments", young_co),
+               length(lo) == 2 && all(lo <= 0 & hi >= 0)))
 ```
 
-Because each item has only two response options, children who respond without attempting the rotation will still answer around half of the items correctly by chance. Response times on these trials do not increase with rotation angle, as no rotation was performed, and including them flattens the estimated angle slope. Younger children are less accurate (mean accuracy `r fmt_r(guess_acc_by_age$acc[1])`, `r fmt_r(guess_acc_by_age$acc[2])`, and `r fmt_r(guess_acc_by_age$acc[3])` at 5--7, 8--10, and 11--13 years), so more of their correct trials may arise in this way, which alone could make their slopes appear flatter. We tested this by estimating an angle slope for each assessment from its correct 2D trials, which span the full 20--160° range, and averaging these slopes within age bands after excluding assessments with accuracy near chance. Our main criterion was a binomial screen, which retains an assessment only if its number of correct responses would be unlikely if the child were responding at random (one-sided *p* < .05). Unlike a fixed cut-off, this takes into account how many trials the assessment contains. We also applied fixed accuracy cut-offs of 60%, 75%, and 85%.
+Older children usually rotate faster than younger children, so their angle slopes are expected to be flatter [@kail1980developmental]. The slopes here instead became steeper with age (Table 4 of the main text). Before interpreting this pattern, we tested two explanations that arise from how performance was measured, namely responding at chance and adaptive item selection.
 
-@tbl-guess-site reports these slopes within each site, using the binomial screen because these cells are small (as few as `r min(guess_by_site$n[guess_by_site$thresh == guess_site_screen & guess_by_site$stimulus == "2D"])` assessments once restricted). Without the screen, the youngest children at the two Colombian sites show 2D slopes not significantly different from zero, which appear as the near-flat functions in those panels of Figure 1 of the main text. With the screen, every site-by-age cell shows a clearly positive slope. The angular disparity effect is therefore present at all four sites and all three ages among children performing above chance. From age 8 the 3D slope is also clearly positive at every site, with or without the screen. Among 5–7-year-olds at the Colombian sites, too few assessments contribute a 3D slope (`r young_3d_n("all assessments")`, or `r young_3d_n(guess_site_screen)` after screening) to estimate it.
+Each item has two response options, so a child who does not attempt the rotation, whether guessing, disengaged, or using another strategy, still answers about half of the items correctly. The slopes are estimated from correct trials, and on these trials response time does not depend on angle, so they flatten the slope. The less accurate a child, the larger the share of their correct trials answered in this way. Younger children were less accurate (mean accuracy `r fmt_r(guess_acc_by_age$acc[1])`, `r fmt_r(guess_acc_by_age$acc[2])`, and `r fmt_r(guess_acc_by_age$acc[3])` at 5--7, 8--10, and 11--13 years), so their slopes could be flatter for this reason alone. We therefore estimated one angle slope per assessment, separately from its correct 2D and 3D trials, and averaged these slopes after excluding assessments near chance. The main screen retains an assessment only if the child answered more items correctly than guessing would be likely to produce (one-sided *p* < .05), a criterion that allows for the number of trials in the assessment. We also applied fixed cut-offs of 60%, 75%, and 85% accuracy.
+
+With the screen, the 2D slope is clearly positive in every site-by-age cell, including the 5--7-year-olds at the two Colombian sites whose unscreened slopes do not differ from zero (@tbl-guess-site).
 
 ```{r}
 #| label: tbl-guess-site
-#| tbl-cap: "**Angle slopes by site and age band, before and after excluding assessments near chance accuracy.** Each assessment contributes one slope, estimated separately from its 2D and its 3D trials, and cells give the mean with a 95% confidence interval and the number of assessments."
+#| tbl-cap: "**Angle slopes by site and age band, with and without excluding assessments near chance.** Means of per-assessment slopes from correct 2D and 3D trials, with 95% confidence intervals and the number of assessments. 3D slopes are shown for completeness."
 
 # printed labels for the screens; the stored labels are lookup keys used in the text
 screen_label <- \(x) x |>
   str_replace("^acc >= 0\\.(\\d+)$", "Accuracy \\1% or above") |>
   str_replace("^all assessments$", "No screen") |>
-  str_replace("^above chance$", "Binomial screen")
+  str_replace("^above chance$", "Above-chance screen")
 
 guess_site_tbl <- guess_by_site |>
   mutate(entry = sprintf("%s, n = %d", cell, n)) |>
@@ -948,13 +1023,11 @@ if (knitr::is_latex_output()) {
 guess_site_tbl
 ```
 
-Pooled across sites (@tbl-guess-age), the binomial screen retains `r guess_ret("above chance")$n` of the `r guess_ret("all assessments")$n` assessments and reduces the age gradient by approximately `r round(100 * (guess_grad("all assessments") - guess_grad("above chance")) / guess_grad("all assessments"))`%, from `r sprintf("%.3f", guess_grad("all assessments"))` to `r sprintf("%.3f", guess_grad("above chance"))` log units per 40°. Older children still show steeper slopes than younger children, and the fixed cut-offs give similar gradients of `r sprintf("%.3f", min(map_dbl(c("acc >= 0.60", "acc >= 0.75", "acc >= 0.85"), guess_grad)))` to `r sprintf("%.3f", max(map_dbl(c("acc >= 0.60", "acc >= 0.75", "acc >= 0.85"), guess_grad)))`. When accuracy and age band are entered together as predictors of each assessment's slope, both remain significant. The age difference is therefore only partly attributable to random responding.
-
-Random responding also cannot explain the least accurate assessments. Because response times on chance-correct trials do not depend on rotation angle, they can flatten a slope toward zero but cannot reverse it. Among assessments with 40--60% accuracy, however, the slope is negative (`r fmt_est(acc_bin_tbl$obs[1])`, SE = `r fmt_se(acc_bin_tbl$se[1])`), meaning that these children responded faster to more rotated items. This is consistent with children responding quickly to items that appeared difficult, one of the rotation-insensitive strategies discussed in the main text.
+Pooled across sites, the screen retains `r guess_ret("above chance")$n` of the `r guess_ret("all assessments")$n` assessments and reduces the age gradient in 2D slopes by about `r round(100 * (guess_grad("all assessments") - guess_grad("above chance")) / guess_grad("all assessments"))`%, from `r sprintf("%.3f", guess_grad("all assessments"))` to `r sprintf("%.3f", guess_grad("above chance"))` log units per 40° (@tbl-guess-age). The fixed cut-offs give gradients of `r sprintf("%.3f", min(map_dbl(c("acc >= 0.60", "acc >= 0.75", "acc >= 0.85"), guess_grad)))` to `r sprintf("%.3f", max(map_dbl(c("acc >= 0.60", "acc >= 0.75", "acc >= 0.85"), guess_grad)))`. When accuracy and age band are entered together as predictors of each assessment's slope, both remain significant.
 
 ```{r}
 #| label: tbl-guess-age
-#| tbl-cap: "**Angle slopes by age band, excluding assessments near chance accuracy.** Each assessment contributes one slope, estimated from its 2D trials; the table reports the mean of those slopes with a 95% confidence interval, and the number of assessments contributing. The final column is the oldest band minus the youngest. Slopes are in log response time per 40° of rotation."
+#| tbl-cap: "**Angle slopes by age band after excluding assessments near chance.** Means of per-assessment slopes from correct 2D trials, with 95% confidence intervals and the number of assessments. Slopes are in log response time per 40°. The gradient is the oldest band minus the youngest."
 
 guess_age_tbl <- guess_by_age |>
   mutate(entry = sprintf("%s, n = %d", cell, n)) |>
@@ -972,6 +1045,73 @@ if (knitr::is_latex_output()) {
 }
 guess_age_tbl
 ```
+
+```{r}
+#| label: supp-format-age
+#| cache: true
+
+# Could adaptive item selection produce the age gradient? Refit the main angle
+# model (as full_mod in _02_angle_sensitivity.qmd) to subsets of assessments in
+# which item selection does not depend on ability, and compare the age
+# gradient (oldest band minus youngest). Fixed-form assessments present one
+# item order to every child (checked in the data: one item per trial position
+# across all fixed-form assessments).
+# Cached because each fit takes a minute or more; delete mrot_paper_cache/ (or
+# the supplementary cache) after changing the data.
+format_sites <- mrot_lme_data |>
+  distinct(site_label, adaptive) |>
+  count(site_label) |> filter(n == 2) |> pull(site_label) |> as.character()
+
+# subsets drop unused levels, so the sum contrasts are rebuilt for each
+refit_data <- \(d) {
+  d <- droplevels(d)
+  for (v in c("site_label", "stimulus"))
+    contrasts(d[[v]]) <- contr.sum(levels(d[[v]]))
+  d
+}
+format_sets <- list(
+  "All assessments"              = mrot_lme_data,
+  "Fixed-form"                   = refit_data(filter(mrot_lme_data, adaptive == "FALSE")),
+  "Fixed-form, 2D trials"        = refit_data(filter(mrot_lme_data, adaptive == "FALSE",
+                                                     item_group == "2d")),
+  "Adaptive, sites with both formats" = refit_data(filter(mrot_lme_data, adaptive == "TRUE",
+                                                          site_label %in% format_sites))
+)
+format_fit <- \(d, nm) {
+  f <- log_rt ~ angle_sc * stimulus * site_label * age_sc + trial_number * stimulus +
+    (1 + angle_sc | user_id)
+  if (nm == "All assessments") f <- update(f, . ~ . + adaptive * stimulus)
+  m <- lmer(f, data = d, REML = FALSE, control = lmerControl(optimizer = "bobyqa"))
+  g <- slopes(m, newdata = d, re.form = NA, variables = "angle_sc", by = "age_group",
+              hypothesis = difference ~ pairwise) |>
+    as_tibble() |> filter(hypothesis == "(11–13) - (5–7)")
+  stopifnot(nrow(g) == 1)
+  tibble(set = nm, n_runs = n_distinct(d$run_id), n_sites = n_distinct(d$site_label),
+         grad = g$estimate, grad_se = g$std.error,
+         grad_p = g$p.value)
+}
+format_age <- imap(format_sets, format_fit) |> list_rbind()
+```
+
+```{r}
+#| label: supp-format-age-text
+
+grad_est <- \(nm) fmt_3(format_age$grad[format_age$set == nm])
+grad_stats <- \(nm) with(filter(format_age, set == nm),
+  glue("SE = {fmt_3(grad_se)}, *p* {fmt_p(grad_p)}"))
+
+# The text says that uniandes-co-rural is the site excluded from the fixed-form sample, and
+# that the gradient is positive and significant in every subset. The main-text
+# Discussion says the gradient is "as large" among fixed-form assessments as in
+# the full sample.
+stopifnot(format_age$grad[format_age$set == "Fixed-form"] >=
+            format_age$grad[format_age$set == "All assessments"],
+          setdiff(unique(as.character(mrot_lme_data$site_label)),
+                  format_sites) == "uniandes-co-rural",
+          all(format_age$grad > 0), all(format_age$grad_p < .05))
+```
+
+In adaptive assessments each item is chosen from the child's current ability estimate. Because ability rises with age, younger and older children could receive different items, which could by itself produce an age gradient in slopes. In fixed-form assessments items are not selected according to the child's responses, so this explanation cannot apply. Refitting the main angle model to fixed-form assessments only gave an age gradient of `r grad_est("Fixed-form")` log units per 40° between the youngest and oldest bands (`r grad_stats("Fixed-form")`), compared with `r grad_est("All assessments")` in the full sample, so the gradient does not arise from adaptive item selection. This sample excludes uniandes-co-rural, which used only the adaptive format. The gradient was `r grad_est("Fixed-form, 2D trials")` (`r grad_stats("Fixed-form, 2D trials")`) when the model was restricted to 2D trials, and `r grad_est("Adaptive, sites with both formats")` (`r grad_stats("Adaptive, sites with both formats")`) in adaptive assessments at the same three sites.
 
 # References {.unnumbered}
 

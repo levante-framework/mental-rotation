@@ -32,6 +32,6 @@ bic_2pl <- mrot_models |> filter(itemtype == "2pl") |> select(invariance, BIC) |
 delta_bic_metric_configural <- round(bic_2pl[["configural"]] - bic_2pl[["metric"]])
 bic_2pl_scalar <- as.character(mrot_2pl_scalar$BIC)
 
-# correlation between the 2D and 3D factors (06_dimensionality.qmd, Table S2)
+# correlation between the 2D and 3D factors (06_dimensionality.qmd, Table S3.1)
 dim_r_two_factor <- read_rds(here("models/mrot_dimensionality.rds"))$r_two_factor
 ```

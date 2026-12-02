@@ -22,12 +22,26 @@ mrot_lme_data <- mrot_rt_trial |>
   ) |>
   select(site_label, user_id, run_id,  matches("age"), trial_number,
          item_group, stimulus, angle, angle_sc, rt_s, log_rt, adaptive, task,
-         item_original)  # image id, for the slope-contrast checks (Table S8)
+         item_original)  # image id, for the slope-contrast checks (Table S7.1)
 
 # effects code all factors
 contrasts(mrot_lme_data$site_label) <- contr.sum(levels(mrot_lme_data$site_label))
 contrasts(mrot_lme_data$item_group) <- contr.sum(levels(mrot_lme_data$item_group))
 contrasts(mrot_lme_data$stimulus) <- contr.sum(levels(mrot_lme_data$stimulus))
+```
+
+```{r}
+#| label: age-rt-level
+
+# Overall response-time level by age band, to separate it from the angle slope:
+# the median, across assessments, of each assessment's median response time
+# (same trials as the angle model: correct, first trial excluded).
+age_rt_level <- mrot_lme_data |>
+  summarise(md = median(rt_s), .by = c(age_group, run_id)) |>
+  summarise(median_rt = median(md), .by = age_group) |>
+  deframe()
+stopifnot(length(age_rt_level) == 3, all(age_band_labels %in% names(age_rt_level)))
+age_rt_str <- \(band) sprintf("%.2f", age_rt_level[[band]])
 ```
 
 ```{r}
@@ -82,7 +96,7 @@ full_mod_stats <- model_performance(full_mod, estimator = "ML")
 # of earlier drafts came from a model containing only angle and format, which
 # cannot separate format from site (uniandes-co-rural is wholly adaptive) and
 # omits stimulus and age. Adding the interaction to the full model reverses the
-# sign of the estimate, so both are reported.
+# sign of the estimate. The paper reports only this full-model estimate.
 cat_angle_mod <- update(full_mod, . ~ . + angle_sc:adaptive)
 cat_angle_int <- coef(summary(cat_angle_mod))["angle_sc:adaptiveTRUE", ] |>
   as.list() |> setNames(c("estimate", "std.error", "statistic"))
@@ -169,13 +183,14 @@ common_contrast <- hypotheses(
   as_tibble() |> as.list()
 
 # The shared-angle contrast is small and not robust: the Results report it
-# under the paper's model and under two checks (Table S8).
+# under the paper's model and under two checks (Table S7.1).
 source(here("helper", "slope_contrast_checks.R"))
 contrast_checks <- slope_contrast_checks(mrot_lme_data, deg = deg)
 contrast_check <- \(nm) contrast_checks |> filter(check == nm)
 # the main row must reproduce common_contrast, and the text says neither check
-# is significant
+# is significant and that the image check roughly halves the difference
 if (main_analysis) stopifnot(
+  between(contrast_check("image")$estimate / contrast_check("main")$estimate, .4, .6),
   isTRUE(all.equal(contrast_check("main")$estimate, as.numeric(common_contrast$estimate),
                    tolerance = 1e-6, check.attributes = FALSE)),
   contrast_check("image")$p.value > .05, contrast_check("cat")$p.value > .05
@@ -219,7 +234,7 @@ pred_slopes <- map(slope_preds, get_pred_slopes) |> list_rbind()
 
 # The same item-type slopes averaged over the balanced grid instead of the
 # observed trials. Quoted in the Results and Limitations so the figures there
-# cannot drift from Table S4, which recomputes them from an identical model.
+# cannot drift from Table S4.2, which recomputes them from an identical model.
 grid_item_slopes <- slopes(full_mod, newdata = pred_grid, re.form = NA,
                            variables = "angle_sc", by = "item_group") |>
   as_tibble() |> select(item_group, estimate) |> deframe()
@@ -261,7 +276,7 @@ pred_slope_tests_tbl <- pred_slope_tests |> as_tibble() |>
 ```{r}
 #| label: angle-accuracy
 
-# Accuracy against angle, the other half of the Shepard and Metzler signature.
+# Accuracy against angle, reported in one sentence of the Results and in S4.4.
 # Fitted on all administered trials rather than correct ones only, so this is
 # built from mrot_rt_trial rather than from mrot_lme_data.
 mrot_acc_data <- mrot_rt_trial |>
@@ -410,7 +425,7 @@ slopes_tbl <- bind_rows(
 
 # The Discussion says too few 5-7-year-olds at the Colombian sites have a 3D
 # slope to estimate one, and that from age 8 the 3D slope is clearly positive at
-# every site. Both are computed here, with per-assessment slopes as in Table S11.
+# every site. Both are computed here, with per-assessment slopes as in Table S10.1.
 source(here("helper", "run_slopes.R"))
 slopes_3d <- run_angle_slopes(mrot_rt_trial, "3d", deg = deg, min_trials = min_trials)
 young_band <- levels(mrot_rt_trial$age_group)[1]
@@ -439,9 +454,12 @@ if (main_analysis) stopifnot(sum(ci_2d$young_colombian) == 2,
 #| label: accuracy-screens
 
 # age gradient with and without assessments near chance, for the Discussion
-# (the same computation as Tables S11 and S12 in the supplement)
+# (the same computation as Tables S10.1 and S10.2 in the supplement)
 source(here("helper", "accuracy_screens.R"))
 # slope among the least accurate assessments, the 40-60% band of the
 # supplement's accuracy bins, for the Discussion
 low_acc_slopes <- filter(guess_run_slopes, acc >= 0.4, acc < 0.6)$slope
+# The Discussion says slopes still increase with age among the most accurate
+# assessments (the 85% cut-off of Table S10.2)
+if (main_analysis) stopifnot(guess_grad("acc >= 0.85") > 0)
 ```
