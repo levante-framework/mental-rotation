@@ -50,29 +50,10 @@ age_rt_str <- \(band) sprintf("%.2f", age_rt_level[[band]])
 # 2D vs 3D overall response time, restricted to the angles both were
 # administered at. Reported instead of a slope contrast, because the two
 # stimulus types do not span the same angles (see Methods).
-shared_angles <- mrot_lme_data |>
-  distinct(item_group, angle) |>
-  count(angle) |>
-  filter(n == n_distinct(mrot_lme_data$item_group)) |>
-  pull(angle)
-
-# NB: mrot_lme_data carries sum contrasts on item_group, under which the
-# coefficient is a deviation from the grand mean (half the 2D-3D difference).
-# Rebuild the factor here so the coefficient is the 3D-vs-2D contrast directly.
-dim_data <- mrot_lme_data |>
-  filter(angle %in% shared_angles) |>
-  mutate(item_group = factor(as.character(item_group), levels = c("2d", "3d")))
-
-dim_mod <- lmer(log_rt ~ item_group + factor(angle) + (1 | user_id),
-                data = dim_data, REML = FALSE,
-                control = lmerControl(optimizer = "bobyqa"))
-
-dim_ratio <- coef(summary(dim_mod)) |>
-  as_tibble(rownames = "term") |>
-  filter(str_starts(term, "item_group")) |>
-  transmute(estimate = Estimate, std.error = `Std. Error`, statistic = `t value`,
-            ratio = exp(abs(Estimate))) |>
-  as.list()
+source(here("helper", "dim_ratio.R"))
+dim_fit <- dim_ratio_fit(mrot_lme_data)
+shared_angles <- dim_fit$shared_angles
+dim_ratio <- dim_fit$ratio
 ```
 
 ```{r}

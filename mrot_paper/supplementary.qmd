@@ -400,14 +400,15 @@ mp_dir <- mirror_pairs |>
             mean_pct = mean(abs(pct)), .by = disparity)
 mp_at <- \(d) mp_dir |> filter(disparity == d)
 # The text says there are four angle pairs per 2D stimulus, that only the
-# 160/200 pair deviates in the same direction for both stimuli, and that 200 is
-# the slower side of that pair.
+# 160/200 pair differs reliably and in the same direction for both stimuli, and
+# that 200 is the slower side of that pair.
 stopifnot(all(table(mirror_pairs$stimulus) == 4),
-          sum(mp_dir$consistent) == 1, mp_at(160)$consistent,
+          sum(mp_dir$consistent & mp_dir$both_reliable) == 1,
+          mp_at(160)$consistent, mp_at(160)$both_reliable,
           all(mirror_pairs$pct[mirror_pairs$disparity == 160] > 0))
 ```
 
-The main analyses take angular disparity as the shortest path to upright, capped at 180°, so a 320° rotation counts as a 40° disparity. @fig-full-angle tests this by plotting response time across the full 0--360° range. The main analyses also treat the angle effect as linear over 20°--160°. This is an approximation, because response times rise more steeply above 120°. The 2D stimuli, presented in both directions, show the inverted-U about 180° that the recoding predicts, peaking at 200° (180° was not administered) and returning to roughly their 40° level by 320°. If the recoding were exact, two rotations that map to the same disparity, such as 160° and 200°, would produce the same response time. For `r mp_reliable` of the `r mp_n` such pairs (four angle pairs for each 2D stimulus), the two response times differed reliably, but the direction of the difference was the same for both stimuli only for 160° and 200°. Responses at 200° were about `r round(mp_at(160)$mean_pct)`% slower than at 160°, which suggests that response time peaks slightly above 180°. The 3D figures were supplied only at 240°, 280°, and 320°, so the check is restricted to the 2D stimuli.
+The main analyses take angular disparity as the shortest path to upright, capped at 180°, so a 320° rotation counts as a 40° disparity. @fig-full-angle tests this by plotting response time across the full 0--360° range. The main analyses also treat the angle effect as linear over 20°--160°. This is an approximation, because response times rise more steeply above 120°. The 2D stimuli, presented in both directions, show the inverted-U about 180° that the recoding predicts, peaking at 200° (180° was not administered) and returning to roughly their 40° level by 320°. If the recoding were exact, two rotations that map to the same disparity, such as 160° and 200°, would produce the same response time. For `r mp_reliable` of the `r mp_n` such pairs (four angle pairs for each 2D stimulus), the two response times differed reliably, but only 160° and 200° differed reliably and in the same direction for both stimuli. Responses at 200° were about `r round(mp_at(160)$mean_pct)`% slower than at 160°, which suggests that response time peaks slightly above 180°. The 3D figures were supplied only at 240°, 280°, and 320°, so the check is restricted to the 2D stimuli.
 
 ```{r}
 #| label: fig-full-angle
@@ -496,7 +497,17 @@ aic_log_on_raw <- -2 * (as.numeric(logLik(full_mod_supp)) - sum(mrot_lme_data$lo
 aic_gap <- round(AIC(m_raw_supp) - aic_log_on_raw)
 ```
 
-Response times are modeled on a log scale throughout, so the angle slopes in the main text are multiplicative costs (a constant percentage increase per 40°), whereas the classic result of Shepard and Metzler [-@shepard1971mental] is additive (a constant increment per degree). @tbl-scale-compare gives the angle slope from the main-text model and from the same specification fitted to untransformed response times. On both scales slopes increase with age, and sites and age groups fall in the same order, except that uniandes-co-rural and western-ca exchange rank. The 2D and 3D items have almost identical multiplicative costs but additive costs that differ by a factor of two, because the 3D baseline is 2.28 times higher. The estimates correspond to `r rate_of("mrot")`° per second overall, `r rate_of("2d")`° per second for 2D and `r rate_of("3d")`° per second for 3D stimuli, against roughly 60° per second for the adults of Shepard and Metzler [-@shepard1971mental], whose stimuli and response format also differed.
+```{r}
+#| label: supp-scale-baseline
+
+# The 3D / 2D response-time ratio at the shared angles, from the same helper as
+# the main text, so the two documents quote the same number.
+source(here("helper", "dim_ratio.R"))
+dim_ratio_supp <- dim_ratio_fit(mrot_lme_data)
+dim_angles_supp <- range(dim_ratio_supp$shared_angles)
+```
+
+Response times are modeled on a log scale throughout, so the angle slopes in the main text are multiplicative costs (a constant percentage increase per 40°), whereas the classic result of Shepard and Metzler [-@shepard1971mental] is additive (a constant increment per degree). @tbl-scale-compare gives the angle slope from the main-text model and from the same specification fitted to untransformed response times. On both scales slopes increase with age, and sites and age groups fall in the same order, except that uniandes-co-rural and western-ca exchange rank. The 2D and 3D items have similar multiplicative costs, but the additive cost is much larger for 3D items, because 3D responses are slower to begin with (`r round(dim_ratio_supp$ratio$ratio, 2)` times as long as 2D responses at the `r dim_angles_supp[1]`°--`r dim_angles_supp[2]`° angles both types share). The estimates correspond to `r rate_of("mrot")`° per second overall, `r rate_of("2d")`° per second for 2D and `r rate_of("3d")`° per second for 3D stimuli, against roughly 60° per second for the adults of Shepard and Metzler [-@shepard1971mental], whose stimuli and response format also differed.
 
 The log scale fits these data better. A Box-Cox analysis returns $\lambda$ = `r sprintf("%.2f", bc_lambda)` (95% CI [`r sprintf("%.2f", bc_ci[1])`, `r sprintf("%.2f", bc_ci[2])`]), excluding the untransformed scale ($\lambda$ = 1). With the Jacobian correction needed to compare likelihoods across response scales, the log-scale model is favored by `r format(aic_gap, big.mark = ",")` AIC units. $\lambda$ was estimated from a fixed-effects simplification, because the Box-Cox routine does not permit random effects. These comparisons concern the fit of the statistical model, not whether mental rotation itself proceeds multiplicatively.
 
@@ -518,7 +529,27 @@ scale_compare |>
 
 ## Prediction weighting: observed data versus a balanced grid
 
-The main text reports angle slopes averaged over the administered trials, which weights each site × age × item-type cell by its number of trials. A balanced grid instead weights all cells equally (@tbl-weight-compare). Weighting matters most for 3D items, whose slope is `r sl2(obs_item, "3d")` averaged over observed trials and `r sl2(grid_item, "3d")` on a balanced grid, compared with `r sl2(obs_item, "2d")` and `r sl2(grid_item, "2d")` for 2D items. The angle effect is clearly present under either scheme, but the 3D slope is less precisely estimated than the 2D slope. The largest cell contains more than 20 times as many trials as the smallest. The sparsest cells are all 3D cells, and the two sparsest come from the youngest children. A balanced grid gives the sparsest cell (183 trials from 40 children) about eight times the weight it has in the observed data. The balanced-grid 3D estimate therefore depends heavily on model predictions in the cells where the four-way interaction of angle, stimulus type, site, and age is least well identified. Equal weighting also gives the youngest children, who contributed few 3D trials, as much weight as older children, and because younger children have flatter slopes, this lowers the 3D estimate. Holding age at the sample mean removes approximately `r age_share_pct`% of the difference between schemes (2D = `r sl(fixed_item, "2d")`, 3D = `r sl(fixed_item, "3d")`; contrast = `r sprintf("%.3f", fixed_ctr$estimate)`, *p* `r fmt_p(fixed_ctr$p.value)`), and the weight on sparse cells accounts for the remainder. Observed-trial averaging was chosen after computing both sets of estimates.
+```{r}
+#| label: supp-cell-weights
+
+# Trials per site x age band x item-type cell, and the weight a balanced grid
+# gives each cell relative to its share of the observed trials.
+num_word <- \(n) c("one", "two", "three", "four", "five", "six", "seven", "eight", "nine")[n]
+cell_wts <- mrot_lme_data |>
+  summarise(trials = n(), children = n_distinct(user_id),
+            .by = c(site_label, age_group, item_group)) |>
+  mutate(inflation = (1 / n()) / (trials / sum(trials))) |>
+  arrange(trials)
+cell_ratio <- round(max(cell_wts$trials) / min(cell_wts$trials))
+sparsest <- cell_wts[1, ]
+# The text says the sparsest cells are all 3D, the two sparsest from the
+# youngest children, and gives the sparsest cell's inflation in words.
+stopifnot(all(cell_wts$item_group[1:5] == "3d"),
+          all(cell_wts$age_group[1:2] == levels(mrot_lme_data$age_group)[1]),
+          round(sparsest$inflation) <= 9)
+```
+
+The main text reports angle slopes averaged over the administered trials, which weights each site × age × item-type cell by its number of trials. A balanced grid instead weights all cells equally (@tbl-weight-compare). Weighting matters most for 3D items, whose slope is `r sl2(obs_item, "3d")` averaged over observed trials and `r sl2(grid_item, "3d")` on a balanced grid, compared with `r sl2(obs_item, "2d")` and `r sl2(grid_item, "2d")` for 2D items. The angle effect is clearly present under either scheme, but the 3D slope is less precisely estimated than the 2D slope. The largest cell contains `r cell_ratio` times as many trials as the smallest. The sparsest cells are all 3D cells, and the two sparsest come from the youngest children. A balanced grid gives the sparsest cell (`r sparsest$trials` trials from `r sparsest$children` children) about `r num_word(round(sparsest$inflation))` times the weight it has in the observed data. The balanced-grid 3D estimate therefore depends heavily on model predictions in the cells where the four-way interaction of angle, stimulus type, site, and age is least well identified. Equal weighting also gives the youngest children, who contributed few 3D trials, as much weight as older children, and because younger children have flatter slopes, this lowers the 3D estimate. Holding age at the sample mean removes approximately `r age_share_pct`% of the difference between schemes (2D = `r sl(fixed_item, "2d")`, 3D = `r sl(fixed_item, "3d")`; contrast = `r sprintf("%.3f", fixed_ctr$estimate)`, *p* `r fmt_p(fixed_ctr$p.value)`), and the weight on sparse cells accounts for the remainder. Observed-trial averaging was chosen after computing both sets of estimates.
 
 ```{=latex}
 \needspace{20\baselineskip}
@@ -770,7 +801,7 @@ wrap_plots(pair_plots_a)
 
 ## Marginal reliability and the latent scale
 
-Reliability is the share of the variation in scores between children that reflects differences in ability. The mirt function `marginal_rxx` gives `r rxx_rng[["2pl"]]$default` for the 2PL model and only `r rxx_rng[["rasch"]]$default` for the Rasch model, but these values cannot be compared across sites or models. The function's formula is correct only when the variance of ability is 1. In the multigroup models, the variance is fixed at 1 only at the reference site and is estimated at the others, at `r sprintf("%.2f", var_rng_2pl[1])` to `r sprintf("%.2f", var_rng_2pl[2])` for the 2PL model and around 6 for the Rasch model. The Rasch variance is larger because that model fixes every discrimination at 1, so the spread of performance that the 2PL model captures through its discriminations (mean `r sprintf("%.1f", a_mean_2pl)`) appears in the variance instead. @tbl-rxx therefore also reports reliability computed with each site's estimated variance, and empirical reliability from the EAP scores, which makes no assumption about the distribution of ability.^[With conditional error variance $1/I(\theta)$ and latent variance $v$, marginal reliability is $vI(\theta) / (vI(\theta) + 1)$, whereas `marginal_rxx` integrates $I(\theta) / (I(\theta) + v)$. The two coincide only when $v = 1$, and they agree to three decimal places for exactly the groups whose variance is 1. The function's `mean` and `sd` arguments do not correct this, because they change only the distribution integrated over.] On these figures, the two models give similar reliability, and the four sites are close together. The apparent range across sites under `marginal_rxx`, from `r rxx_default_ends$lo` at `r rxx_default_ends$lo_site` to `r rxx_default_ends$hi` at `r rxx_default_ends$hi_site`, reflects only their estimated variances.
+Reliability is the share of the variation in scores between children that reflects differences in ability. The mirt function `marginal_rxx` gives `r rxx_rng[["2pl"]]$default` for the 2PL model and only `r rxx_rng[["rasch"]]$default` for the Rasch model, but these values cannot be compared across sites or models. The function's formula is correct only when the variance of ability is 1. In the multigroup models, the variance is fixed at 1 only at the reference site and is estimated at the others, at `r sprintf("%.2f", var_rng_2pl[1])` to `r sprintf("%.2f", var_rng_2pl[2])` for the 2PL model and `r sprintf("%.2f", min(site_rxx$var_theta[site_rxx$itemtype == "rasch"]))` to `r sprintf("%.2f", max(site_rxx$var_theta[site_rxx$itemtype == "rasch"]))` for the Rasch model. The Rasch variance is larger because that model fixes every discrimination at 1, so the spread of performance that the 2PL model captures through its discriminations (mean `r sprintf("%.1f", a_mean_2pl)`) appears in the variance instead. @tbl-rxx therefore also reports reliability computed with each site's estimated variance, and empirical reliability from the EAP scores, which makes no assumption about the distribution of ability.^[With conditional error variance $1/I(\theta)$ and latent variance $v$, marginal reliability is $vI(\theta) / (vI(\theta) + 1)$, whereas `marginal_rxx` integrates $I(\theta) / (I(\theta) + v)$. The two coincide only when $v = 1$, and they agree to three decimal places for exactly the groups whose variance is 1. The function's `mean` and `sd` arguments do not correct this, because they change only the distribution integrated over.] On these figures, the two models give similar reliability, and the four sites are close together. The apparent range across sites under `marginal_rxx`, from `r rxx_default_ends$lo` at `r rxx_default_ends$lo_site` to `r rxx_default_ends$hi` at `r rxx_default_ends$hi_site`, reflects only their estimated variances.
 
 \needspace{14\baselineskip}
 
