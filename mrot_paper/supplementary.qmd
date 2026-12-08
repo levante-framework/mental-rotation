@@ -824,11 +824,27 @@ site_rxx |>
 
 ## Sensitivity of the invariance comparison to the slope prior
 
-The multigroup models in the main text are maximum a posteriori fits under the slope prior N(1, 0.3) and difficulty prior N(0, 3) applied across all LEVANTE tasks. Because the slope prior shrinks discriminations toward equality, it contributes to the comparison among invariance models, by an amount that depends on its strength. @tbl-prior-sensitivity refits the same five models under slope priors ranging from N(1, 0.3) to none.
+```{r}
+#| label: supp-theta-robustness
 
-The configural model, in which every item parameter varies by site, is rejected under every prior, by `r configural_dbic$lo` to `r configural_dbic$hi` BIC points. The choice between the metric and scalar models is less stable. Scalar is preferred only under the LEVANTE prior, and metric under every looser prior and with no prior, by `r metric_gap$lo` to `r metric_gap$hi` BIC points. The evidence that discriminations are shared across sites is therefore strong, whereas the scalar constraint on difficulties depends on the prior.
+# The age and sex results with theta from the metric model, from the same helper
+# as the main text, so the two documents quote the same numbers.
+source(here("helper", "theta_robustness.R"))
+theta_fit_supp <- theta_robustness_fit(mrot_df, runs_filtered, sex_data_cleaned)
+# the text says the sex null and the age-by-sex null hold under both, and that
+# the two sets of scores agree more closely within sites than overall
+stopifnot(all(map_dbl(theta_fit_supp$rob, "sex_p") > .05),
+          all(map_dbl(theta_fit_supp$rob, "age_sex_p") > .05))
+if (main_analysis) stopifnot(theta_fit_supp$r_within_min > theta_fit_supp$r_overall)
+```
+
+The multigroup models in the main text are maximum a posteriori fits under the slope prior N(1, 0.3) and difficulty prior N(0, 3) specified in previous work [@Kachergis2025LEVANTEcoretasks]. Because the slope prior shrinks discriminations toward equality, it contributes to the comparison among invariance models, by an amount that depends on its strength. @tbl-prior-sensitivity refits the same five models under slope priors ranging from N(1, 0.3) to none.
+
+The configural model, in which every item parameter varies by site, is rejected under every prior, by `r configural_dbic$lo` to `r configural_dbic$hi` BIC points. The choice between the metric and scalar models is less stable. Scalar is preferred only under N(1, 0.3), and metric under every weaker prior and with no prior, by `r metric_gap$lo` to `r metric_gap$hi` BIC points.
 
 However, some prior is needed. As the prior weakens, the largest discrimination in the configural model rises from `r sprintf("%.2f", first(configural_amax))` to `r sprintf("%.2f", last(configural_amax))`, because some item-by-site cells have too few responses to identify a slope. The Rasch models fix every discrimination at 1, so the slope prior does not affect them. Their BICs change slightly only in the final block, where the difficulty prior is also removed.
+
+Because the age and sex results in the main text use $\theta$ from the scalar model, we refit the same ability model with $\theta$ from the metric model. The age effect was `r theta_fit_supp$rob$metric$age_sd` standard deviations per year, against `r theta_fit_supp$rob$scalar$age_sd` under the scalar model, and there was again no sex difference and no age-by-sex interaction. The two sets of scores differ mainly in their site means, which the metric model does not estimate, so they correlate at *r* = `r fmt_r(theta_fit_supp$r_overall)` overall but at `r fmt_r(theta_fit_supp$r_within_min)` or above within each site.
 
 ```{r}
 #| label: tbl-prior-sensitivity

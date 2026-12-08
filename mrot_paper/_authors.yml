@@ -20,8 +20,12 @@ author:
     roles:
       - conceptualization
       - data curation
+      - formal analysis
+      - investigation
       - methodology
       - software
+      - visualization
+      - writing – original draft
       - writing – review & editing
   - name: "Xingyao Xiao"
     orcid: 0000-0001-8430-0438
@@ -57,7 +61,7 @@ author:
     affiliations:
       - ref: western
     roles:
-      - data curation
+      - investigation
       - writing – review & editing
   - name: "Manuel Bohn"
     orcid: 0000-0001-6006-1348
@@ -78,13 +82,13 @@ author:
     affiliations:
       - ref: uniandes
     roles:
-      - data curation
+      - investigation
       - writing – review & editing
   - name: "Julián P. Mariño"
     affiliations:
       - ref: uniandes
     roles:
-      - data curation
+      - investigation
       - writing – review & editing
   - name: "Nilàm Ram"
     orcid: 0000-0003-1671-5257
@@ -92,6 +96,7 @@ author:
       - ref: stanford
     roles:
       - methodology
+      - supervision
       - writing – review & editing
   - name: "Benjamin W. Domingue"
     orcid: 0000-0002-3894-9049
