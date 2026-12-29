@@ -444,7 +444,9 @@ cat_angle_sel <- cat_check |>
 # and overlap-trial fits, and taking only model_set would silently double every site.
 task_rxx <- read_rds(here("models/mrot_rxx.rds"))
 site_rxx <- task_rxx |>
-  filter(model_set == "multigroup_dataset", subset == "all_items") |>
+  # the 2PL scoring model is the partial scalar one; the Rasch comparison is scalar
+  filter(model_set == "multigroup_dataset", subset == "all_items",
+         invariance == if_else(itemtype == "2pl", "partial", "scalar")) |>
   rename(dataset = group) |>
   mutate(site_label = dataset |>
            recode_values(from = site_labels, to = names(site_labels))) |>
@@ -452,9 +454,18 @@ site_rxx <- task_rxx |>
 
 stopifnot(nrow(site_rxx) == 2 * length(site_labels))
 
+# The text says reliability is lowest at the site where ability varies least, and
+# that the 2PL is not more reliable than the Rasch model at any site.
+rxx_2pl <- site_rxx |> filter(itemtype == "2pl") |> arrange(site_label)
+rxx_rasch <- site_rxx |> filter(itemtype == "rasch") |> arrange(site_label)
+rxx_low_site <- as.character(rxx_2pl$site_label[which.min(rxx_2pl$rxx_empirical)])
+if (main_analysis) stopifnot(
+  which.min(rxx_2pl$rxx_empirical) == which.min(rxx_2pl$var_theta),
+  all(rxx_2pl$rxx_empirical <= rxx_rasch$rxx_empirical))
+
 # For the supplement's account of why the Rasch latent variance is so much larger:
 # the 2PL's mean discrimination and its range of site latent variances.
-a_mean_2pl <- read_rds(here("models/mrot/multigroup_dataset/all_items/mrot_2pl_f1_scalar.rds"))@model_vals |>
+a_mean_2pl <- read_rds(here("models/mrot/multigroup_dataset/all_items/mrot_2pl_f1_partial.rds"))@model_vals |>
   filter(name == "a1") |> pull(value) |> mean()
 var_rng_2pl <- site_rxx |> filter(itemtype == "2pl") |> pull(var_theta) |> range()
 
@@ -499,19 +510,22 @@ configural_amax <- prior_sens |>
   pull(a_max)
 stopifnot(!is.unsorted(configural_amax))
 
-# Metric vs scalar at each slope prior; gap < 0 means metric has the lower BIC.
-# The Results and the supplement say scalar wins only under the published
-# N(1, 0.3) prior, so that is checked here rather than assumed.
-metric_scalar <- prior_sens |>
-  filter(itemtype == "2PL", invariance %in% c("metric", "scalar")) |>
-  mutate(prior = if_else(is.na(prior_sd), "none", as.character(prior_sd))) |>
-  select(prior, invariance, BIC) |>
-  pivot_wider(names_from = invariance, values_from = BIC) |>
-  mutate(gap = metric - scalar)
-stopifnot(identical(metric_scalar$prior[metric_scalar$gap > 0], "0.3"))
-metric_gap <- metric_scalar |>
-  filter(gap < 0) |>
-  summarise(lo = round(min(-gap)), hi = round(max(-gap)))
+# How far the scalar and metric models trail the partial scalar model, and the
+# scalar model trails the metric one, across the slope priors. The Results and the
+# supplement say these orderings hold under every prior, so that is checked here.
+bic_by_prior <- prior_sens |>
+  filter(itemtype == "2PL") |>
+  select(prior_sd, invariance, BIC) |>
+  pivot_wider(names_from = invariance, values_from = BIC)
+if (main_analysis) stopifnot(all(prior_sens$invariance[prior_sens$d_BIC == 0] == "partial"),
+                             all(bic_by_prior$metric < bic_by_prior$scalar))
+bic_gap <- \(worse, better) {
+  gap <- round(bic_by_prior[[worse]] - bic_by_prior[[better]])
+  list(lo = min(gap), hi = max(gap))
+}
+scalar_partial_gap <- bic_gap("scalar", "partial")
+metric_partial_gap <- bic_gap("metric", "partial")
+scalar_metric_gap <- bic_gap("scalar", "metric")
 
 # Extremes of the default computation, used in the supplement to show that the
 # apparent spread across sites tracks the latent variance rather than the data.

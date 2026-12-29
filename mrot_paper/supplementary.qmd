@@ -189,7 +189,8 @@ stopifnot(!is.null(excl_sens), setequal(excl_sens$exclusions, c("main", "relaxed
 excl_rows <- excl_sens |>
   mutate(
     sample   = glue("{format(n_children, big.mark = ',')} children, {format(n_runs, big.mark = ',')} assessments"),
-    best     = str_replace(best_model, "^2pl", "2PL") |> str_replace("^rasch", "Rasch"),
+    best     = str_replace(best_model, "^2pl", "2PL") |> str_replace("^rasch", "Rasch") |>
+      str_replace("partial$", "partial scalar"),
     dbic     = as.character(round(dbic_configural)),
     sex_sd   = glue("{fmt_signed(sex_sd)} [{fmt_est(sex_sd_lo)}, {fmt_est(sex_sd_hi)}]"),
     age_sex  = paste0("p ", map_chr(age_sex_p, fmt_p)),
@@ -698,7 +699,7 @@ figure below it, or the heading is left at the foot of a page -->
 
 ```{r}
 #| label: fig-item-info
-#| fig-cap: "**Item information curves from the 2PL scalar invariance model.** Each line is one item, colored by rotation angle. Items at larger angles are more difficult (curves further right) and more discriminating (taller and narrower). 3D items are more difficult and less discriminating than 2D items."
+#| fig-cap: "**Item information curves from the 2PL scalar model.** This model gives each item one curve for all sites; in the partial scalar model used for scoring, the location of the 3D curves differs by site. Each line is one item, colored by rotation angle. Items at larger angles are more difficult (curves further right) and more discriminating (taller and narrower). 3D items are more difficult and less discriminating than 2D items."
 #| fig-width: 8
 #| fig-height: 3.5
 
@@ -801,13 +802,13 @@ wrap_plots(pair_plots_a)
 
 ## Marginal reliability and the latent scale
 
-Reliability is the share of the variation in scores between children that reflects differences in ability. The mirt function `marginal_rxx` gives `r rxx_rng[["2pl"]]$default` for the 2PL model and only `r rxx_rng[["rasch"]]$default` for the Rasch model, but these values cannot be compared across sites or models. The function's formula is correct only when the variance of ability is 1. In the multigroup models, the variance is fixed at 1 only at the reference site and is estimated at the others, at `r sprintf("%.2f", var_rng_2pl[1])` to `r sprintf("%.2f", var_rng_2pl[2])` for the 2PL model and `r sprintf("%.2f", min(site_rxx$var_theta[site_rxx$itemtype == "rasch"]))` to `r sprintf("%.2f", max(site_rxx$var_theta[site_rxx$itemtype == "rasch"]))` for the Rasch model. The Rasch variance is larger because that model fixes every discrimination at 1, so the spread of performance that the 2PL model captures through its discriminations (mean `r sprintf("%.1f", a_mean_2pl)`) appears in the variance instead. @tbl-rxx therefore also reports reliability computed with each site's estimated variance, and empirical reliability from the EAP scores, which makes no assumption about the distribution of ability.^[With conditional error variance $1/I(\theta)$ and latent variance $v$, marginal reliability is $vI(\theta) / (vI(\theta) + 1)$, whereas `marginal_rxx` integrates $I(\theta) / (I(\theta) + v)$. The two coincide only when $v = 1$, and they agree to three decimal places for exactly the groups whose variance is 1. The function's `mean` and `sd` arguments do not correct this, because they change only the distribution integrated over.] On these figures, the two models give similar reliability, and the four sites are close together. The apparent range across sites under `marginal_rxx`, from `r rxx_default_ends$lo` at `r rxx_default_ends$lo_site` to `r rxx_default_ends$hi` at `r rxx_default_ends$hi_site`, reflects only their estimated variances.
+Reliability is the share of the variation in scores between children that reflects differences in ability. The mirt function `marginal_rxx` gives `r rxx_rng[["2pl"]]$default` for the 2PL model and only `r rxx_rng[["rasch"]]$default` for the Rasch model, but these values cannot be compared across sites or models. The function's formula is correct only when the variance of ability is 1. In the multigroup models, the variance is fixed at 1 only at the reference site and is estimated at the others, at `r sprintf("%.2f", var_rng_2pl[1])` to `r sprintf("%.2f", var_rng_2pl[2])` for the 2PL model and `r sprintf("%.2f", min(site_rxx$var_theta[site_rxx$itemtype == "rasch"]))` to `r sprintf("%.2f", max(site_rxx$var_theta[site_rxx$itemtype == "rasch"]))` for the Rasch model. The Rasch variance is larger because that model fixes every discrimination at 1, so the spread of performance that the 2PL model captures through its discriminations (mean `r sprintf("%.1f", a_mean_2pl)`) appears in the variance instead. @tbl-rxx therefore also reports reliability computed with each site's estimated variance, and empirical reliability from the EAP scores, which makes no assumption about the distribution of ability.^[With conditional error variance $1/I(\theta)$ and latent variance $v$, marginal reliability is $vI(\theta) / (vI(\theta) + 1)$, whereas `marginal_rxx` integrates $I(\theta) / (I(\theta) + v)$. The two coincide only when $v = 1$, and they agree to three decimal places for exactly the groups whose variance is 1. The function's `mean` and `sd` arguments do not correct this, because they change only the distribution integrated over.] On these figures the two models give much more similar reliability. Empirical reliability is lowest at `r rxx_low_site`, the site with the smallest variance of ability under the 2PL model. The apparent range across sites under `marginal_rxx`, from `r rxx_default_ends$lo` at `r rxx_default_ends$lo_site` to `r rxx_default_ends$hi` at `r rxx_default_ends$hi_site`, reflects only their estimated variances.
 
 \needspace{14\baselineskip}
 
 ```{r}
 #| label: tbl-rxx
-#| tbl-cap: "**Marginal reliability by site and model.** `marginal_rxx` is that function's default value. Fitted evaluates it against each group's estimated latent distribution, and Empirical is computed from the EAP scores. Scalar 2PL and Rasch models, each extended to all 81 trials as described in the main text."
+#| tbl-cap: "**Marginal reliability by site and model.** `marginal_rxx` is that function's default value. Fitted evaluates it against each group's estimated latent distribution, and Empirical is computed from the EAP scores. The 2PL is the partial scalar model and the Rasch model is scalar, each extended to all 81 trials as described in the main text."
 
 site_rxx |>
   mutate(itemtype = itemtype |> fct_recode("Rasch" = "rasch", "2PL" = "2pl")) |>
@@ -827,28 +828,30 @@ site_rxx |>
 ```{r}
 #| label: supp-theta-robustness
 
-# The age and sex results with theta from the metric model, from the same helper
+# The age and sex results with theta from the other models, from the same helper
 # as the main text, so the two documents quote the same numbers.
 source(here("helper", "theta_robustness.R"))
 theta_fit_supp <- theta_robustness_fit(mrot_df, runs_filtered, sex_data_cleaned)
-# the text says the sex null and the age-by-sex null hold under both, and that
+# the text says the sex null and the age-by-sex null hold under all three, and that
 # the two sets of scores agree more closely within sites than overall
 stopifnot(all(map_dbl(theta_fit_supp$rob, "sex_p") > .05),
           all(map_dbl(theta_fit_supp$rob, "age_sex_p") > .05))
-if (main_analysis) stopifnot(theta_fit_supp$r_within_min > theta_fit_supp$r_overall)
+if (main_analysis) stopifnot(theta_fit_supp$r_within_min > .99)
 ```
 
-The multigroup models in the main text are maximum a posteriori fits under the slope prior N(1, 0.3) and difficulty prior N(0, 3) specified in previous work [@Kachergis2025LEVANTEcoretasks]. Because the slope prior shrinks discriminations toward equality, it contributes to the comparison among invariance models, by an amount that depends on its strength. @tbl-prior-sensitivity refits the same five models under slope priors ranging from N(1, 0.3) to none.
+The multigroup models in the main text are maximum a posteriori fits under the slope prior N(1, 0.3) and difficulty prior N(0, 3) specified in previous work [@Kachergis2025LEVANTEcoretasks]. Because the slope prior shrinks discriminations toward equality, it contributes to the comparison among invariance models, by an amount that depends on its strength. @tbl-prior-sensitivity refits the same six models under slope priors ranging from N(1, 0.3) to none.
 
-The configural model, in which every item parameter varies by site, is rejected under every prior, by `r configural_dbic$lo` to `r configural_dbic$hi` BIC points. The choice between the metric and scalar models is less stable. Scalar is preferred only under N(1, 0.3), and metric under every weaker prior and with no prior, by `r metric_gap$lo` to `r metric_gap$hi` BIC points.
+The configural model, in which every item parameter varies by site, is rejected under every prior, by `r configural_dbic$lo` to `r configural_dbic$hi` BIC points. The ordering of the 2PL models is also the same under every prior. The metric model is preferred over the scalar model by `r scalar_metric_gap$lo` to `r scalar_metric_gap$hi` BIC points, so full scalar invariance is not supported. The partial scalar model, which frees only the difficulties of the three 3D items, is preferred over the scalar model by `r scalar_partial_gap$lo` to `r scalar_partial_gap$hi` BIC points and over the metric model by `r metric_partial_gap$lo` to `r metric_partial_gap$hi`.
+
+The metric and scalar models both leave the variance of ability free at every site but the reference site. This matters for the comparison, because fixing the variances at 1 in the metric model would add a constraint that the scalar model does not have, and the comparison would no longer isolate the equality of difficulties.
 
 However, some prior is needed. As the prior weakens, the largest discrimination in the configural model rises from `r sprintf("%.2f", first(configural_amax))` to `r sprintf("%.2f", last(configural_amax))`, because some item-by-site cells have too few responses to identify a slope. The Rasch models fix every discrimination at 1, so the slope prior does not affect them. Their BICs change slightly only in the final block, where the difficulty prior is also removed.
 
-Because the age and sex results in the main text use $\theta$ from the scalar model, we refit the same ability model with $\theta$ from the metric model. The age effect was `r theta_fit_supp$rob$metric$age_sd` standard deviations per year, against `r theta_fit_supp$rob$scalar$age_sd` under the scalar model, and there was again no sex difference and no age-by-sex interaction. The two sets of scores differ mainly in their site means, which the metric model does not estimate, so they correlate at *r* = `r fmt_r(theta_fit_supp$r_overall)` overall but at `r fmt_r(theta_fit_supp$r_within_min)` or above within each site.
+Because the age and sex results in the main text use $\theta$ from the partial scalar model, we refit the same ability model with $\theta$ from the metric and scalar models. The age effect was `r theta_fit_supp$rob$metric$age_sd` standard deviations per year under the metric model and `r theta_fit_supp$rob$scalar$age_sd` under the scalar model, against `r theta_fit_supp$rob$partial$age_sd` under the partial scalar model, and there was again no sex difference and no age-by-sex interaction. The partial scalar and metric scores differ mainly in their site means, which the metric model does not estimate, so they correlate at *r* = `r fmt_r(theta_fit_supp$r_overall)` overall but almost perfectly within each site (all *r* > .99).
 
 ```{r}
 #| label: tbl-prior-sensitivity
-#| tbl-cap: "**Invariance model comparison across slope priors.** Each block refits the five multigroup models under a different prior on item discriminations, with the difficulty prior held at N(0, 3). The final block removes both priors. ΔBIC is relative to the best model in each block, shown in bold. Max *a* is the largest estimated discrimination. The first block reproduces Table 3 of the main text."
+#| tbl-cap: "**Invariance model comparison across slope priors.** Each block refits the six multigroup models under a different prior on item discriminations, with the difficulty prior held at N(0, 3). The final block removes both priors. ΔBIC is relative to the best model in each block, shown in bold. Max *a* is the largest estimated discrimination. The first block reproduces Table 3 of the main text."
 
 # prior_sens comes from _00_data_prep.qmd, with the N(1, 0.3) block taken from the
 # Table 3 fits
@@ -860,7 +863,7 @@ prior_rows <- prior_sens |>
     prior = if_else(row_number() == 1, prior, ""), .by = prior_sd
   ) |>
   mutate(
-    model = paste(itemtype, invariance),
+    model = paste(itemtype, if_else(invariance == "partial", "partial scalar", invariance)),
     BIC = sprintf("%.0f", BIC),
     d_BIC = sprintf("%.1f", d_BIC),
     a_max = sprintf("%.2f", a_max)
@@ -881,7 +884,7 @@ if (knitr::is_latex_output()) {
   prior_tbl <- prior_tbl |>
     kableExtra::kable_styling(font_size = 9) |>
     kableExtra::row_spec(best_rows, bold = TRUE) |>
-    kableExtra::row_spec(seq(5, 20, by = 5), extra_latex_after = "\\addlinespace")
+    kableExtra::row_spec(seq(6, 24, by = 6), extra_latex_after = "\\addlinespace")
 }
 prior_tbl
 ```

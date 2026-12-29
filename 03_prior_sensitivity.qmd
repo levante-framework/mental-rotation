@@ -5,7 +5,7 @@ title: "Prior sensitivity of the cross-site invariance comparison"
 The multigroup models in `02_fit_irt.qmd` are MAP fits under a slope prior of
 `a1 ~ N(1, 0.3)`, the shared LEVANTE prior applied across all tasks. Because that
 prior shrinks discriminations toward equality, it is doing part of the work in
-selecting among invariance models. This script refits the same five models over a
+selecting among invariance models. This script refits the same six models over a
 range of slope priors so the sensitivity can be reported.
 
 Two things to note.
@@ -28,12 +28,9 @@ library(mirt)
 library(rlang)
 library(levantemodels)
 library(tidyverse)
+library(parallel)
 
-invariances <- list(
-  configural = "",
-  metric     = c("slopes"),
-  scalar     = c("free_means", "free_var", "intercepts", "slopes")
-)
+source(here("helper/invariance.R"))
 ```
 
 ```{r}
@@ -58,6 +55,7 @@ df_overlap <- trials |>
 
 data_wide <- df_overlap |> to_mirt_shape_grouped()
 data_prepped <- data_wide |> select(-group)
+invariances <- invariance_terms(colnames(data_prepped))
 guess <- df_overlap |> distinct(item_inst, chance) |> pull(chance)
 
 # must match the data of the scalar model fitted in 02
@@ -71,6 +69,7 @@ models_multigroup <- tribble(
   ~itemtype, ~invariance,
       "2PL", "configural",
       "2PL", "metric",
+      "2PL", "partial",
       "2PL", "scalar",
     "Rasch", "configural",
     "Rasch", "scalar",
@@ -103,7 +102,7 @@ fit_one <- function(itemtype, invariance, priors) {
 prior_sds <- c(0.3, 0.5, 1, 2, NA)
 
 prior_sensitivity <- prior_sds |>
-  map(\(s) {
+  mclapply(mc.cores = length(prior_sds), FUN = \(s) {
     priors <- if (is.na(s)) NULL else list(d = c("norm", 0, 3), a1 = c("norm", 1, s))
     models_multigroup |>
       pmap(\(itemtype, invariance) fit_one(itemtype, invariance, priors)) |>

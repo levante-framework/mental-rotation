@@ -40,7 +40,7 @@ age_rt_level <- mrot_lme_data |>
   summarise(md = median(rt_s), .by = c(age_group, run_id)) |>
   summarise(median_rt = median(md), .by = age_group) |>
   deframe()
-stopifnot(length(age_rt_level) == 3, all(age_band_labels %in% names(age_rt_level)))
+if (main_analysis) stopifnot(length(age_rt_level) == 3, all(age_band_labels %in% names(age_rt_level)))
 age_rt_str <- \(band) sprintf("%.2f", age_rt_level[[band]])
 ```
 

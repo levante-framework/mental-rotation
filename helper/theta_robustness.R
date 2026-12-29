@@ -1,13 +1,17 @@
 # Robustness of the age and sex results to the invariance model behind theta.
-# The reported results use theta from the scalar model. This refits the same
-# ability model (as in _03_sex_diffs.qmd) with theta from the metric model.
-# Shared by the main text and Section S6 of the supplement, so the two cannot
-# disagree. Needs mrot_df, runs_filtered and sex_data_cleaned from
+# The reported results use theta from the partial scalar model. This refits the
+# same ability model (as in _03_sex_diffs.qmd) with theta from the metric and
+# scalar models. Shared by the main text and Section S6 of the supplement, so the
+# two cannot disagree. Needs mrot_df, runs_filtered and sex_data_cleaned from
 # _00_data_prep.qmd.
 
 theta_robustness_fit <- function(mrot_df, runs_filtered, sex_data_cleaned) {
-  metric_scores <- readr::read_rds(here::here("models/mrot/multigroup_dataset/all_items/mrot_2pl_f1_metric.rds"))@scores |>
-    dplyr::select(run_id, metric_value = ability)
+  alt_scores <- \(invariance) {
+    readr::read_rds(here::here("models/mrot/multigroup_dataset/all_items",
+                               paste0("mrot_2pl_f1_", invariance, ".rds")))@scores |>
+      dplyr::select(run_id, metric_value = ability)
+  }
+  metric_scores <- alt_scores("metric")
 
   theta_robustness <- function(scores) {
     d <- scores |>
@@ -31,17 +35,18 @@ theta_robustness_fit <- function(mrot_df, runs_filtered, sex_data_cleaned) {
   }
 
   paired <- mrot_df |>
-    dplyr::select(run_id, scalar = metric_value) |>
+    dplyr::select(run_id, partial = metric_value) |>
     dplyr::inner_join(metric_scores, by = "run_id")
   # within each site the two agree more closely, since only the metric model
   # leaves site means unestimated
   r_within <- paired |>
     dplyr::inner_join(dplyr::distinct(runs_filtered, run_id, site_label), by = "run_id") |>
-    dplyr::summarise(r = cor(scalar, metric_value), .by = site_label) |>
+    dplyr::summarise(r = cor(partial, metric_value), .by = site_label) |>
     dplyr::pull(r)
 
-  list(rob = list(scalar = theta_robustness(mrot_df),
-                  metric = theta_robustness(metric_scores)),
-       r_overall = cor(paired$scalar, paired$metric_value),
+  list(rob = list(partial = theta_robustness(mrot_df),
+                  metric = theta_robustness(metric_scores),
+                  scalar = theta_robustness(alt_scores("scalar"))),
+       r_overall = cor(paired$partial, paired$metric_value),
        r_within_min = min(r_within))
 }
