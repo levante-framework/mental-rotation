@@ -876,15 +876,17 @@ best_rows <- which(prior_sens$d_BIC == 0)
 prior_tbl <- kable_apa(
   prior_rows,
   col.names = c("Slope prior", "Model", "Parameters", "BIC", "ΔBIC", "Max a"),
-  booktabs = TRUE, linesep = "", align = c("l", "l", "r", "r", "r", "r")
+  # LaTeX from the start: kableExtra rebuilds a markdown table and drops linesep
+  format = if (knitr::is_latex_output()) "latex",
+  # a gap after each prior's block of six models
+  booktabs = TRUE, linesep = c(rep("", 5), "\\addlinespace"), align = c("l", "l", "r", "r", "r", "r")
 )
 
 # kableExtra emits HTML, which Quarto rejects when rendering to docx
 if (knitr::is_latex_output()) {
   prior_tbl <- prior_tbl |>
     kableExtra::kable_styling(font_size = 9) |>
-    kableExtra::row_spec(best_rows, bold = TRUE) |>
-    kableExtra::row_spec(seq(6, 24, by = 6), extra_latex_after = "\\addlinespace")
+    kableExtra::row_spec(best_rows, bold = TRUE)
 }
 prior_tbl
 ```
@@ -1074,6 +1076,8 @@ guess_site_tbl
 ```
 
 Pooled across sites, the screen retains `r guess_ret("above chance")$n` of the `r guess_ret("all assessments")$n` assessments and reduces the age gradient in 2D slopes by about `r round(100 * (guess_grad("all assessments") - guess_grad("above chance")) / guess_grad("all assessments"))`%, from `r sprintf("%.3f", guess_grad("all assessments"))` to `r sprintf("%.3f", guess_grad("above chance"))` log units per 40° (@tbl-guess-age). The fixed cut-offs give gradients of `r sprintf("%.3f", min(map_dbl(c("acc >= 0.60", "acc >= 0.75", "acc >= 0.85"), guess_grad)))` to `r sprintf("%.3f", max(map_dbl(c("acc >= 0.60", "acc >= 0.75", "acc >= 0.85"), guess_grad)))`. When accuracy and age band are entered together as predictors of each assessment's slope, both remain significant.
+
+\needspace{14\baselineskip}
 
 ```{r}
 #| label: tbl-guess-age
