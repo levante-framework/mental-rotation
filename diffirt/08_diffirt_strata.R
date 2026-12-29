@@ -15,8 +15,8 @@ m <- read_rds(here("data/diffirt_mats_rtmin0.5.rds"))
 runs <- m$runs; cls_all <- m$cols$item_uid
 
 # The likelihood is a product over trials, so how trials are laid out in columns does not matter as long as parameters are
-# shared within item class. diffIRT's start-value routine stops if any column has accuracy below .5, which happens by
-# chance for sparse columns in small strata, so trials are re-laid into columns = item class x occurrence within the run
+# shared within item class. diffIRT needs a starting value for any column with accuracy below .5, which happens by chance
+# for sparse columns in small strata, so trials are re-laid into columns = item class x occurrence within the run
 # (about 60 columns, each with many observations) instead of the 81 stimulus x occurrence columns.
 relayout <- function(rt, x) {
   ij <- which(!is.na(rt), arr.ind = TRUE)
@@ -28,11 +28,12 @@ relayout <- function(rt, x) {
 }
 
 # Columns with few observations are dropped (a rule that depends only on how many trials a column has, not on the
-# responses in it). The threshold starts at 60 and is raised until diffIRT's chance-level check passes, because a
-# sparse column can fall below .5 accuracy by chance.
-fit_stratum <- function(rows, label) {
+# responses in it). The threshold starts at 60 and is raised only if the fit fails. diffIRT >= 1.6.0 starts a column
+# below chance from the other columns of its class, so 60 now works for every stratum that can be fitted; earlier versions
+# stopped at such columns, which raised the threshold to 100 for uniandes-co-rural and left two strata without a fit.
+fit_stratum <- function(rows, label, min_ns = c(60, 100, 150, 250)) {
   lay <- relayout(m$rt[rows, , drop = FALSE], m$x[rows, , drop = FALSE])
-  for (min_n in c(60, 100, 150, 250)) {
+  for (min_n in min_ns) {
     r <- fit_stratum1(lay, label, min_n)
     if (!is.null(r)) return(r)
   }
@@ -107,6 +108,18 @@ fmt_diff <- tab |> filter(range == "40-120", startsWith(group, "format")) |>
          z = diff_fixed_minus_adaptive / se_diff)
 cat("\nFormat difference in angle slope (fixed - adaptive):\n"); print(as.data.frame(mutate(fmt_diff, across(where(is.numeric), \(z) round(z, 3)))), right = FALSE)
 
+# sensitivity of the sparse strata to the column threshold: 40, 60 and 100 trials per column
+sparse <- list(`format in western-ca fixed` = which(runs$dataset == "western-ca" & !runs$adaptive),
+               `format in western-ca adaptive` = which(runs$dataset == "western-ca" & runs$adaptive),
+               `dataset uniandes-co-rural` = which(runs$dataset == "uniandes-co-rural"),
+               `age 5-7, Colombian sites` = which(bands == "5-7" & runs$dataset %in% col_sites))
+sens <- imap_dfr(sparse, \(rows, nm) map_dfr(c(40, 60, 100), \(n) {
+  r <- fit_stratum(rows, nm, n)
+  if (is.null(r)) NULL else slopes_gls(r) |> mutate(stratum = nm, min_n = n, n_trials = r$n_trials)
+}))
+cat("\nSensitivity to the minimum trials per column:\n")
+print(as.data.frame(sens |> transmute(stratum, min_n, type, n_trials, slope = round(slope, 3), se = round(se, 3))), right = FALSE)
+
 # --- reliability on the corrected (empirical) basis: var(est) / (var(est) + mean(SE^2)), by dataset
 fit_pref <- read_rds(here("models/diffirt_q_rtmin0.5_fast_nall_nq7-15_se_tergroup0.3.rds"))$fit
 sc <- factest(fit_pref, type = "EAP", se = TRUE)
@@ -125,4 +138,4 @@ rel <- left_join(rel, paper, by = "dataset")
 cat("\nEmpirical reliability by dataset:\n"); print(as.data.frame(mutate(rel, across(where(is.numeric), \(z) round(z, 3)))), right = FALSE)
 
 write_rds(list(strata = map(strata, \(r) r[c("label", "min_n", "n", "n_trials", "items", "minus2LL", "omega", "ter", "group", "level")]),
-               slopes = tab, format_diff = fmt_diff, reliability = rel), here("models/diffirt_strata.rds"))
+               slopes = tab, format_diff = fmt_diff, sensitivity = sens, reliability = rel), here("models/diffirt_strata.rds"))

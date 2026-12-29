@@ -1,7 +1,7 @@
 # Diffusion IRT on the mental rotation data
 
 Fits the Q-diffusion IRT model (Molenaar, Tuerlinckx & van der Maas, 2015) to the trial-level accuracy and response times,
-using the optimised local `diffIRT` (`~/Documents/GitHub/diffIRT`, branch `main`, commit `a4899d1`).
+using the optimised local `diffIRT` (`~/Documents/GitHub/diffIRT`, branch `main`, commit `cc3a002`, version 1.6.0).
 
 ## Setup
 
@@ -14,7 +14,7 @@ mkdir -p ~/Library/R/diffirt-fast && R CMD INSTALL --library=$HOME/Library/R/dif
 
 The original code (commit `1fdcda4`) can be installed the same way into `~/Library/R/diffirt-orig`. Note that the diffIRT in the
 default R library is also the optimised build (it exports `FACscore`), so it cannot serve as the baseline.
-The build used OpenMP (Homebrew `libomp`).
+The build used OpenMP (Homebrew `libomp`). With Homebrew clang 23 the 1.6.0 library failed to load (`mis-aligned LINKEDIT string pool`); Apple's clang (`CC = /usr/bin/clang`, `SHLIB_OPENMP_CFLAGS = -Xclang -fopenmp`) worked.
 
 ## Scripts
 
@@ -31,7 +31,7 @@ The build used OpenMP (Homebrew `libomp`).
 
 ## Results
 
-Everything below is from diffIRT commit `a4899d1` (version 1.5.9000: adaptive Gauss-Hermite quadrature, corrected standard errors, analytic gradient; EAP scores, plausible values and `RTFit`). The model fits are identical to those of `f7e04c7` (same estimates and SEs to the last digit), so only the person scores and the fit checks were redone: scores are now posterior means (EAP) on each person's adaptive grid (earlier runs used MAP scores on the fixed grid), the posterior predictive check draws plausible values, and `RTFit` is added. The report `diffirt_report.Rmd` has the tables, figures and caveats. Builds before `f7e04c7` underestimated the person scale
+Everything below holds for diffIRT commit `cc3a002` (version 1.6.0). Re-running scripts 01, 02 (the three main fits), 04-07 and 09 with it reproduces the saved results from `a4899d1` exactly; only the stratified fits of `08` change, because 1.6.0 can start columns that are below chance. The files were first produced with `a4899d1` (version 1.5.9000: adaptive Gauss-Hermite quadrature, corrected standard errors, analytic gradient; EAP scores, plausible values and `RTFit`). The model fits are identical to those of `f7e04c7` (same estimates and SEs to the last digit), so only the person scores and the fit checks were redone: scores are now posterior means (EAP) on each person's adaptive grid (earlier runs used MAP scores on the fixed grid), the posterior predictive check draws plausible values, and `RTFit` is added. The report `diffirt_report.Rmd` has the tables, figures and caveats. Builds before `f7e04c7` underestimated the person scale
 parameters (omega_theta 0.64 instead of 0.76) and, before `7968a61`, reported wrong standard errors for constrained models; the older fits are kept as `*_nonadaptive-7968a61.rds` and `*_build-b244ac4.rds`, and the `f7e04c7` copies of the three refitted models as `*_build-f7e04c7.rds`.
 
 **Fitting.** 1,158 assessments, 81 columns, Q model, item classes sharing a, v and Ter (Ter by 2D/3D), fast responses < 0.5 s dropped (1.3% of trials): 7 s, converged, 28 parameters, -2LL = 253,146. The default start now finds the optimum; with the earlier builds Ter
@@ -51,6 +51,6 @@ by more than the model reproduces; Q also overpredicts accuracy on hard 2D class
 
 **Does RT add information?** (`07_rt_information.R`.) Split-half reliability is .90 for both the 2PL and the Q drift score; adding the Q scores raises cross-half R-squared by 1-3 points; test-retest stability is .70 for both (n = 121 children), .62 vs .53 after adjusting for age. RT adds little for measuring ability.
 
-**Re-analyses after main's updates** (`08_diffirt_strata.R`; report section 11). The angle effect is the slope of log v on angle per 40 degrees. Format: pooled over the three datasets that used both formats the 2D slope looks steeper for adaptive runs (0.33 vs 0.20), but that cannot be separated from site; within mpieva-de, the only dataset with enough adaptive runs to fit
-(215 children), the format differences are not distinguishable from zero (2D -0.09, SE 0.06; 3D +0.04, SE 0.05). Age: the youngest children's 3D slope is clearly above zero when all sites are pooled (0.37, SE 0.06); for the 5-7-year-olds at the Colombian sites 3D accuracy at 80 and 120 degrees is at chance (.51, .54), which the Q model cannot fit and which is
+**Re-analyses after main's updates** (`08_diffirt_strata.R`; report section 11). The angle effect is the slope of log v on angle per 40 degrees. Format: pooled over the three datasets that used both formats the 2D slope looks steeper for adaptive runs (0.33 vs 0.20), but that cannot be separated from site; within sites the 2D slope is steeper for adaptive runs at western-ca
+(fixed minus adaptive -0.22, SE 0.07; 63 and 131 runs) but not detectably so at mpieva-de (2D -0.09, SE 0.06; 3D +0.04, SE 0.05), so the evidence for a format effect is suggestive only. The 3D slope at uniandes-co-rural is 0.39 (SE 0.08), not the earlier 0.71, which came from dropping sparse columns; 3D slopes of the sparse strata depend on the column threshold (0.33-0.71 there). Age: the youngest children's 3D slope is clearly above zero when all sites are pooled (0.37, SE 0.06); for the 5-7-year-olds at the Colombian sites 3D accuracy at 80 and 120 degrees is at chance (.51, .54), so the Q model gives no usable 3D slope (their 2D slope is 0.40, SE 0.05), which is
 consistent with main's flat 3D RT slope there. Reliability on main's empirical basis: Q drift .84-.90 vs 2PL .83-.89 by dataset, but model-based SEs depend on the Wiener model (which misfits 3D RTs) and the model-free split-half is equal.

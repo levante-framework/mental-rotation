@@ -128,7 +128,7 @@ max(constrain)                          # number of free parameters
 
 ## Starting value for Ter
 
-With the current diffIRT (commit `7968a61`; later builds, up to `a4899d1`, give identical fits) the default EZ-diffusion start is fine and no `start` is needed. An earlier build (`b244ac4`) did need one: it ran into a local optimum with several
+With the current diffIRT (commit `7968a61`; later builds, up to `cc3a002` (1.6.0), give identical fits) the default EZ-diffusion start is fine and no `start` is needed. An earlier build (`b244ac4`) did need one: it ran into a local optimum with several
 non-decision times at exactly 0, which a start of 0.3 s for the $T_{er}$ slots cured (`start <- c(rep(NA, 2 * nit), rep(0.3, nit), NA, NA)`; `NA` keeps the default for everything else). Raising the fast-response cutoff is
 not a fix: $T_{er}$ simply follows the cutoff (about 0.7 s below it), and a cutoff of 0.25 s leaves the 3D non-decision times at about 0 because the fastest responses are contaminants.
 
@@ -146,7 +146,7 @@ c(elapsed_s = unname(fit_time["elapsed"]), converged = fit$conv == 0, minus2LL =
   n_par = fit$npars, AIC = fit$AIC, BIC = fit$BIC)
 ```
 
-This is the optimised build of diffIRT (commit `7968a61`; the current build is `a4899d1`, which gives identical fits). The same fit with the original package did not finish
+This is the optimised build of diffIRT (commit `7968a61`; the current build is `cc3a002`, version 1.6.0, which gives identical fits). The same fit with the original package did not finish
 a 70-person subset in 20 minutes; see `README.md`.
 
 The fit uses adaptive Gauss-Hermite quadrature, which is the default since diffIRT commit `f7e04c7`. Each person's quadrature grid is centred and scaled on their own posterior, which matters because a person's posterior for log boundary
@@ -604,8 +604,8 @@ Main now (i) reports that the angle slope may differ between the adaptive and fi
 
 **How the angle effect is measured here.** In the Q model $v_i$ is item difficulty, so the angle effect is the slope of $\log v_i$ on angle, per 40$^\circ$, estimated by generalised least squares from the class-level $\log v_i$ and their covariance, with a separate slope for 2D and 3D
 over the angles both share (40--120$^\circ$). The model is refit within each stratum of children. Each stratum's $\theta$ distribution is normalised to median 1, so item levels are not comparable across strata but the slopes are. The likelihood conditions on the responses actually observed,
-so ability-targeted selection (adaptive format) is ignorable for these item parameters *if the model is right*. Strata are laid out in columns of item class by occurrence, because diffIRT's start-value routine stops when any sparse column falls below chance accuracy by luck. Columns with fewer than 60 trials are dropped
-(100 for one dataset), a rule that depends on trial counts and not on the responses.
+so ability-targeted selection (adaptive format) is ignorable for these item parameters *if the model is right*. Strata are laid out in columns of item class by occurrence, because sparse columns can fall below chance accuracy by luck, which makes them hard to start. Columns with fewer than 60 trials are dropped,
+a rule that depends on trial counts and not on the responses. diffIRT versions before 1.6.0 stopped at any column below chance, so earlier versions of this report used a threshold of 100 for the rural Colombian site and had no fit for the adaptive runs at western-ca or for the 5--7-year-olds at the Colombian sites.
 
 ```{r strata-load}
 st <- read_rds(here("models/diffirt_strata.rds"))
@@ -619,22 +619,31 @@ show_sl <- \(strata) sl |> filter(stratum %in% strata) |>
 
 ```{r strata-format}
 show_sl(c("format (3 datasets): fixed", "format (3 datasets): adaptive", "format in mpieva-de fixed", "format in mpieva-de adaptive",
-          "format in uniandes-co-bogota fixed", "format in western-ca fixed", "dataset mpieva-de", "dataset western-ca", "dataset uniandes-co-bogota", "dataset uniandes-co-rural"))
-st$format_diff |> filter(group %in% c("format, within datasets", "format in mpieva-de")) |>
+          "format in western-ca fixed", "format in western-ca adaptive", "format in uniandes-co-bogota fixed", "dataset mpieva-de", "dataset western-ca", "dataset uniandes-co-bogota", "dataset uniandes-co-rural"))
+st$format_diff |> filter(group %in% c("format, within datasets", "format in mpieva-de", "format in western-ca")) |>
   transmute(group, type = toupper(type), `fixed - adaptive` = diff_fixed_minus_adaptive, se = se_diff, z) |> mutate(across(where(is.numeric), \(z) round(z, 2)))
 ```
 
 * **Pooled across the three datasets that used both formats**, the 2D slope is steeper in adaptive runs (0.33 vs 0.20 per 40$^\circ$, $z$ = −4.5) and the 3D slope similar (0.35 vs 0.40, $z$ = 1.4). But that contrast cannot be separated from site, which is the problem main describes: the datasets differ in
-  their own slopes (2D: 0.19 at mpieva-de, 0.26 at Bogot&aacute;, 0.28 at western-ca), and the adaptive and fixed groups draw on them in different proportions. The rural Colombian site, wholly adaptive, has the steepest 2D slope of all (0.44), so including it makes the pooled gap larger still.
-* **Within a dataset**, only mpieva-de has enough adaptive runs (215 children) to fit both formats. There the 2D slope is 0.17 in fixed and 0.26 in adaptive runs (difference −0.09, SE 0.06) and the 3D slope 0.40 vs 0.36 (difference +0.04, SE 0.05); neither is distinguishable from zero. The adaptive samples
-  in Bogot&aacute; (34 children) and western-ca (131 children) are too sparse to fit the 12 item classes separately.
-* So the diffusion model does not settle the format question either. It adds that the pooled gap is not evidence for a format effect, because the only clean within-site comparison shows none at this precision. The direction of the within-mpieva 2D difference (adaptive steeper) is the opposite of main's RT result (adaptive flatter), and the two measure
-  different things (drift integrates accuracy; the RT regression does not), so the two are not in conflict. Format effects in the diffusion fit may also reflect model misfit: adaptive data lack the wide range of abilities per class that pins down a single slope per class.
+  their own slopes (2D: 0.19 at mpieva-de, 0.26 at Bogot&aacute;, 0.28 at western-ca), and the adaptive and fixed groups draw on them in different proportions. The rural Colombian site, wholly adaptive, has a steep 2D slope (0.43), so including it makes the pooled gap larger still.
+* **Within a dataset**, both formats can be fitted at mpieva-de and, since diffIRT 1.6.0, at western-ca; the adaptive sample in Bogot&aacute; (34 children) is too sparse. The 2D slope is steeper in adaptive runs at both sites: 0.26 vs 0.17 at mpieva-de (fixed minus adaptive −0.09, SE 0.06, not distinguishable from zero) and 0.47 vs 0.25 at
+  western-ca (−0.22, SE 0.07, $z$ = −3.1). The two differences are compatible with each other (they differ by 0.14, SE 0.09). For 3D, the formats do not differ at mpieva-de (+0.04, SE 0.05), and at western-ca the fixed runs have too few 3D trials for a slope at this threshold.
+* So there is some within-site evidence that the 2D slope of $\log v$ is steeper in adaptive runs, but it rests mainly on western-ca, where the samples are small (63 fixed and 131 adaptive runs). Nothing here establishes that children were assigned to formats at random, and adaptive data lack the wide range of abilities per class that pins down a single
+  slope per class, so model misfit could produce the same pattern. The direction (adaptive steeper) is the opposite of main's RT result (adaptive flatter); the two measure different things (drift integrates accuracy; the RT regression does not), so they are not necessarily in conflict.
+
+**Sensitivity to the column threshold.** The sparse strata were refitted keeping columns with at least 40, 60 or 100 trials (no row means no fit or no slope):
+
+```{r strata-sens}
+st$sensitivity |> filter(!is.na(slope)) |> transmute(stratum, type = toupper(type), `min trials per column` = min_n, trials = n_trials, slope = round(slope, 3), se = round(se, 3)) |>
+  arrange(type, stratum)
+```
+
+The 2D slopes hardly move, and the format difference at western-ca is similar with a threshold of 40 (0.42 vs 0.22). The 3D slopes in these strata do move: at the rural Colombian site the slope is 0.33, 0.39 and 0.71 at thresholds of 40, 60 and 100. The earlier value of 0.71 came from dropping sparse columns and should not be used. 3D slopes from the sparse strata are rough estimates.
 
 ## Age and the youngest children's 3D slope
 
 ```{r strata-age}
-show_sl(c("age 5-7", "age 8-10", "age 11-13", "age 8-13, Colombian sites"))
+show_sl(c("age 5-7", "age 8-10", "age 11-13", "age 5-7, Colombian sites", "age 8-13, Colombian sites"))
 tr3 <- read_rds(here("data/mrot_rt_trial.rds")) |> filter(rt_s >= 0.5, rt_s < 29.9, item_group == "3d", angle %in% c(40, 80, 120)) |>
   mutate(group = ifelse(age < 8 & dataset %in% c("uniandes-co-bogota", "uniandes-co-rural"), "age 5-7, Colombian sites", "all other children"))
 tr3 |> summarise(children = n_distinct(run_id), trials = n(), accuracy = round(mean(correct), 3), `median RT, correct (s)` = round(median(rt_s[correct == 1]), 2), .by = c(group, angle)) |>
@@ -643,8 +652,8 @@ tr3 |> summarise(children = n_distinct(run_id), trials = n(), accuracy = round(m
 
 * **Across age bands** the 2D slope of $\log v$ falls with age (0.29, 0.25, 0.22 for 5--7, 8--10 and 11--13) and the 3D slope is flat (0.37, 0.31, 0.41; wide intervals for the youngest). That is not the steepening with age that main reports for the multiplicative RT slope, but the two are different quantities, and each stratum's scale is normalised separately.
 * **The youngest children's 3D slope** is clearly above zero when all sites are pooled (0.37, SE 0.06): their 3D accuracy falls from .72 at 40$^\circ$ to .59 at 80$^\circ$.
-* **The Colombian youngest cannot be fit.** The Q model needs every item class to be answered above chance. For the 5--7-year-olds at the two Colombian sites, 3D accuracy is .65 at 40$^\circ$ and about .51 and .54 at 80$^\circ$ and 120$^\circ$ (77, 55 and 47 children), i.e. chance. This is the setting in which main finds
-  the 3D RT slope indistinguishable from zero. That fits a simple reading: at 80--120$^\circ$ these children are mostly guessing, so there is little rotation-related signal in either accuracy or time. A flat RT slope here says that nothing is measurable at those angles, not that the angle effect is absent.
+* **The Colombian youngest still give no usable 3D slope.** With diffIRT 1.6.0 the 5--7-year-olds at the two Colombian sites can be fitted, and their 2D slope is clear (0.40, SE 0.05). For 3D only the 40$^\circ$ class has enough trials per column, and its $v$ is not determined (51, SE 51); with a threshold of 40 the 3D slope is 0.29 with an SE of 0.41. Their 3D accuracy is .65 at 40$^\circ$ and about .51 and .54
+  at 80$^\circ$ and 120$^\circ$ (77, 55 and 47 children), i.e. chance. This is the setting in which main finds the 3D RT slope indistinguishable from zero. That fits a simple reading: at 80--120$^\circ$ these children are mostly guessing, so there is little rotation-related signal in either accuracy or time. A flat RT slope here says that nothing is measurable at those angles, not that the angle effect is absent.
 
 ## Reliability on the corrected basis
 
@@ -670,10 +679,10 @@ The model-based figure depends on the Wiener model being right, and section 9 sh
   time or a contaminant (fast guess) component would be the natural next models; diffIRT has neither.
 * RT adds little for measuring ability (section 10): equal split-half reliability (.90), one to three points more explained variance in cross-half prediction, no better test-retest stability. The diffusion model describes how responses are produced
   and gives a speed/response-level parameter, but it does not justify replacing the 2PL.
-* The questions raised on main (section 11): the adaptive-versus-fixed contrast cannot be settled with the diffusion model either, because the pooled gap is confounded with site and only mpieva-de has enough adaptive runs, where no format difference is detectable; the youngest Colombian children are at chance on the larger 3D angles,
-  which is why their 3D RT slope is flat and why the Q model cannot be fit to them; and the model-based reliability of the drift score is higher than the 2PL's but the model-free split-half reliability is not.
+* The questions raised on main (section 11): the pooled adaptive-versus-fixed gap is confounded with site; within sites, the 2D slope is steeper in adaptive runs at western-ca but not detectably so at mpieva-de, which is suggestive rather than conclusive; the youngest Colombian children are at chance on the larger 3D angles,
+  which is why their 3D RT slope is flat and why the Q model gives no usable 3D slope for them; and the model-based reliability of the drift score is higher than the 2PL's but the model-free split-half reliability is not.
 * Caveats: standard errors are conditional on the model being right (and the RT misfit above shows it is not exactly); 3D non-decision time is weakly identified; the section-5 comparison is across 12 classes; person scores are EAP estimates and the fit checks are in-sample; the optimised and the original diffIRT
-  were never compared on the same fit, because the original never finished; the retest sample is only about 120 children; and the stratified fits drop sparse columns and give different class parameters in adaptive data, which may reflect model misfit rather than a real format difference.
+  were never compared on the same fit, because the original never finished; the retest sample is only about 120 children; and the stratified fits drop sparse columns, to which the 3D slopes of the small strata are sensitive, and give different class parameters in adaptive data, which may reflect model misfit rather than a real format difference.
 
 ```{r session, echo=FALSE}
 sessionInfo()$otherPkgs$diffIRT$Version
