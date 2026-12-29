@@ -25,6 +25,8 @@ Run the notebooks in order from the project root. Each step reads the outputs of
 | `06_dimensionality.qmd` | `models/mrot/` (the 02 overlap-item record) | `models/mrot_dimensionality.rds` (Table S3.1) |
 | `mrot_paper/mrot_paper.qmd`, `mrot_paper/supplementary.qmd` | `data/`, `models/` | the manuscript and supplement |
 
+The cross-site invariance constraints, and the function that fits the multigroup models, are in `helper/invariance.R`, used by `02` and `03`.
+
 The run exclusions are defined once, in `helper/filter_runs.R`. `02` and `03` calibrate the IRT models on the same runs the paper analyses. `05` reruns `02`–`04` and the paper's code in temporary directories, once with these exclusions and once keeping every run with a recorded age, and takes about 15 minutes. Rerun it after any change to the analysis; the paper's render stops if its results are out of date.
 
 The committed `data/` and `models/` files are enough to render the paper without rerunning the pipeline.

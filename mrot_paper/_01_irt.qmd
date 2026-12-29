@@ -12,28 +12,21 @@ mod_tbl <- mrot_models |>
   mutate(across(where(is.double), \(x) round(x))) |>
   select(-model_set, -subset)
 
-mrot_2pl_scalar <- mod_tbl |>
-  filter(itemtype == "2pl", invariance == "scalar")
-
-mrot_2pl_configural <- mod_tbl |>
-  filter(itemtype == "2pl", invariance == "configural")
-
-mrot_rasch_scalar <- mod_tbl |>
-  filter(itemtype == "rasch", invariance == "scalar")
-
 # ΔBIC values are read off the rounded d_BIC column rather than recomputed from
 # the rounded BICs, so that the figures quoted in the text match @tbl-mrot-irt.
-# (Rounding each BIC before subtracting gives 416 where the table shows 417.)
-delta_bic_rasch <- mrot_rasch_scalar$d_BIC
-delta_bic_configural <- mrot_2pl_configural$d_BIC
-# Scalar vs metric. The text says the scalar model is preferred over the metric
-# model, so the scalar model must be the best model in Table 3.
-delta_bic_metric <- mod_tbl |> filter(itemtype == "2pl", invariance == "metric") |> pull(d_BIC)
-stopifnot(mrot_2pl_scalar$d_BIC == 0, delta_bic_metric > 0)
-# Configural vs metric (unrounded BICs; agrees with the table's 379 - 11).
+dbic <- \(type, inv) mod_tbl |> filter(itemtype == type, invariance == inv) |> pull(d_BIC)
+delta_bic_configural <- dbic("2pl", "configural")
+delta_bic_metric <- dbic("2pl", "metric")
+delta_bic_scalar <- dbic("2pl", "scalar")
+# The text says the partial scalar model is the best model in Table 3, and that
+# the metric model is preferred over the scalar one.
+stopifnot(dbic("2pl", "partial") == 0, delta_bic_metric < delta_bic_scalar)
 bic_2pl <- mrot_models |> filter(itemtype == "2pl") |> select(invariance, BIC) |> deframe()
-delta_bic_metric_configural <- round(bic_2pl[["configural"]] - bic_2pl[["metric"]])
-bic_2pl_scalar <- as.character(mrot_2pl_scalar$BIC)
+delta_bic_scalar_metric <- round(bic_2pl[["scalar"]] - bic_2pl[["metric"]])
+bic_2pl_partial <- round(bic_2pl[["partial"]])
+# The 2PL is compared with the Rasch model at the level both were fit to.
+delta_bic_rasch <- round(filter(mrot_models, itemtype == "rasch", invariance == "scalar")$BIC -
+                           bic_2pl[["scalar"]])
 
 # correlation between the 2D and 3D factors (06_dimensionality.qmd, Table S3.1)
 dim_r_two_factor <- read_rds(here("models/mrot_dimensionality.rds"))$r_two_factor

@@ -32,6 +32,7 @@ models_multigroup <- tribble(
        1,   "Rasch", "scalar",
        1,     "2PL", "configural",
        1,     "2PL", "metric",
+       1,     "2PL", "partial",
        1,     "2PL", "scalar",
 )
 
@@ -40,21 +41,23 @@ priors <- list(d = c("norm", 0, 3), a1 = c("norm", 1, 0.3))
 ```
 
 ```{r}
+source(here("helper/invariance.R"))
+
 # fit multigroup models (grouped by dataset)
-fit_task_models_multigroup(task_data = task_data_nested,
-                           models = models_multigroup,
-                           priors = priors,
-                           task = "mrot",
-                           group = dataset,
-                           registry_dir = regdir)
+fit_multigroup(task_data = task_data_nested,
+               models = models_multigroup,
+               priors = priors,
+               task = "mrot",
+               group = "dataset",
+               registry_dir = regdir)
 
 # fit multigroup models (grouped by site)
-fit_task_models_multigroup(task_data = task_data_nested,
-                           models = models_multigroup,
-                           priors = priors,
-                           task = "mrot",
-                           group = site,
-                           registry_dir = regdir)
+fit_multigroup(task_data = task_data_nested,
+               models = models_multigroup,
+               priors = priors,
+               task = "mrot",
+               group = "site",
+               registry_dir = regdir)
 ```
 
 ```{r}

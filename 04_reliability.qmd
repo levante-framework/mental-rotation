@@ -3,7 +3,7 @@ title: "Marginal reliability of the mental rotation IRT models"
 format: html
 ---
 
-Regenerates `models/mrot_rxx.rds` from the saved scalar model records, adding
+Regenerates `models/mrot_rxx.rds` from the saved scalar and partial scalar model records, adding
 reliabilities evaluated against each group's fitted latent distribution and
 empirical reliabilities from the EAP scores. See `helper/reliability.R` for why
 `mirt::marginal_rxx` is not used on its own.
@@ -26,12 +26,16 @@ source(here("helper/reliability.R"))
 # Rebuild each multigroup model from its saved record, then split it into the
 # per-group single-group models that the reliability functions require.
 model_files <- tibble(
-  path = list.files(here("models/mrot"), pattern = "_f1_scalar\\.rds$",
+  path = list.files(here("models/mrot"), pattern = "_f1_(scalar|partial)\\.rds$",
                     recursive = TRUE, full.names = TRUE)) |>
   mutate(rel       = fs::path_rel(path, here("models/mrot")),
          model_set = fs::path_split(rel) |> map_chr(1),
          subset    = fs::path_split(rel) |> map_chr(2),
-         itemtype  = str_match(basename(path), "mrot_(.+?)_f1_scalar")[, 2])
+         itemtype  = str_match(basename(path), "mrot_(.+?)_f1_")[, 2],
+         invariance = str_match(basename(path), "_f1_(.+)\\.rds$")[, 2]) |>
+  # the partial scalar model is needed only as the scoring model; mirt cannot
+  # split its overlap-item fit into groups
+  filter(invariance == "scalar" | subset == "all_items")
 
 group_rxx <- function(path) {
   rec <- read_rds(path)
@@ -50,10 +54,9 @@ group_rxx <- function(path) {
 
 mod_rxx <- model_files |>
   mutate(res = map(path, group_rxx)) |>
-  select(model_set, subset, itemtype, res) |>
+  select(model_set, subset, itemtype, invariance, res) |>
   unnest(res) |>
-  mutate(invariance = "scalar",
-         # kept under its original name so existing code that reads this file
+  mutate(# kept under its original name so existing code that reads this file
          # keeps working; rxx_empirical is the value the paper reports
          rxx = rxx_default) |>
   select(model_set, subset, group, itemtype, invariance,
